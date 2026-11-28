@@ -41,6 +41,7 @@ An answer with `isError: true` is a refusal; its text says why.
 
 | Refusal | What to do |
 |---|---|
+| `the call does not read: <why>` | The tool host handed the tool a call it could not parse; call again with `--json '{}'`, and report the reason if it repeats. |
 | `the card master does not answer at <address>: ...` | The card master is down; say so and stop. |
 | `the card master answered <status> <code>: ...` | Report the status and code; do not retry in a loop. |
 | `the card master's address does not read` / `... it is not the usage this tool reads` | The deployment's card master setting is wrong; report it. |
