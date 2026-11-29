@@ -210,7 +210,7 @@ it. Any other method and path is answered `404` `no-route`.
   | `…processes` | each `pid`, `name`, `serviceName?`, `usedMiB` |
   | `declared` | the units the rules declare: each `unit` (a name or pattern), `serviceName`, `kind`, `vramMiB?` |
   | `tiers` | every occupant's tier as the nodes are handed it (`docs/placement.md`, 「Tiers」), lower first: each `name` and `tier` |
-  | `services` | each service the master places: `serviceName`, `cardMiB`, `priority`, `tier?` (its declaration's own), `yieldBy` (`turn` or `process`), `spread`, `alone`, `cards?` (its ceiling, the most cards it uses at once, where it declares one), `cardsInUse` (the cards it uses now, by node name: `docs/placement.md`, 「A service's ceiling」), `nodeNames`, `instances` (each node where it stands now: `nodeName`, `address?`, `keyFile?`, `demands`, the number of demands on it), and `unsettled?`, why its placement is unsettled |
+  | `services` | each service the master places: `serviceName`, `cardMiB`, `priority`, `tier?` (its declaration's own), `yieldBy` (`turn` or `process`), `spread`, `alone`, `cards?` (its ceiling, the most cards it uses at once, where it declares one), `cardsInUse` (the cards it uses now, by node name: `docs/placement.md`, 「A service's ceiling」), `nodeNames`, `instances` (each node where it stands now: `nodeName`, `address?`, `keyFile?`, `contextTokens?`, `demands`, the number of demands on it), and `unsettled?`, why its placement is unsettled |
   | `placement` | the placement under way, `kind`, `serviceName`, `nodeName` and `step?`; or null |
   | `demands` | every demand the master holds, as `GET /demands/{demandId}` answers it |
   | `events` | the picture's last 200 notes, newest first: each `at`, `nodeName?`, `code`, `text` |
@@ -287,8 +287,8 @@ master's to decide (`docs/placement.md`, 「Demands」).
 - **`DELETE /demands/{demandId}`** — gives it back, every card of it: `204`, or `404` `not-found`. The
   caller gives a demand back; nothing else drops one but its lease, which the master gives back at its
   first round after the lease has run with no call on it, saying `demand-lapsed`.
-- **A demand** is `id`, `serviceName`, `count`, `rank`, `pool?` (`key`, `cards`), `cards` (each card granted: `nodeName`, `address?` and
-  `keyFile?` as the service's adapter reports them), `state` (`waiting`, `granted`, `partly` or `lent`),
+- **A demand** is `id`, `serviceName`, `count`, `rank`, `pool?` (`key`, `cards`), `cards` (each card granted: `nodeName`, `address?`,
+  `keyFile?` and `contextTokens?` as the service's adapter reports them), `state` (`waiting`, `granted`, `partly` or `lent`),
   `taken?` (the claimant or lower-tier occupant that stopped the service on one of its cards, or the
   reference of the demand of a better rank that took one), `outranked` (whether a demand of a better rank took
   it: its engine may stand and nothing has cut what its caller has in hand, which is the caller's to stop), `reason?`
@@ -563,8 +563,9 @@ The node arbiter reads the occupants and rules files again within a second of a 
   `bun` is run as `BMO_BUN`.
 - **The adapter's last line** is one JSON object for every verb: `ok`, `node`, `state` (`running`,
   `stopped`, `absent` or `failing`), `detail`, and for `placed` the `nodes` in order; `health` answering
-  `running` may add `address`, where the instance answers its callers, and `keyFile`, the file its key is
-  read from on the master's host. Lines before it are
+  `running` may add `address`, where the instance answers its callers, `keyFile`, the file its key is
+  read from on the master's host, and `contextTokens`, the context window in tokens the instance opened its
+  model with, as the engine itself answers it. Lines before it are
   shown as what the adapter says on its way.
 - **An adapter runs to its own end:** the master takes its last line whenever it comes and sets no limit
   on it. The verb runs beside the master's rounds, which go on meanwhile (`docs/placement.md`, 「Master

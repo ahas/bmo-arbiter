@@ -412,7 +412,8 @@ sequenceDiagram
     caller then asks that node's ticket itself.
 
   The answer names each card's node and, where the service's adapter reports them (「An adapter's
-  verbs」), the address its callers reach it at and the file its key is read from. The caller sends there
+  verbs」), the address its callers reach it at, the file its key is read from and the context window the
+  instance opened its model with. The caller sends there
   and gives the demand back once its work ends.
 - **One rule for every caller, in the line's order.** The line is by rank, then by the order demands were
   asked in. A card is granted where the service stands with no demand of it on the card; else
@@ -678,8 +679,10 @@ sequenceDiagram
     its data stay on the node;
   - `start`, `stop`, `health` — `stop` and `start` are also how a service declaring `yield_by =
     "process"` yields a node's card and takes it back (「Yielding by the process」);
-    `health` answering `running` may also say where the instance answers its callers (`address`) and
-    the file its key is read from (`keyFile`), which a demand's grant hands on (「Demands」);
+    `health` answering `running` may also say where the instance answers its callers (`address`),
+    the file its key is read from (`keyFile`) and the context window it opened its model with
+    (`contextTokens`), which a demand's grant and the services' read hand on (「Demands」). The master
+    reads none of them: what the window is, and how the adapter learns it, is the service's;
   - `placed` — the nodes the service's own placement names, in order.
 - **An adapter touches no role and no occupants.** It writes its own placement alone.
 

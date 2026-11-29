@@ -412,6 +412,9 @@ pub struct AdapterAnswer {
   /// For `health` answering `running`: the file its key is read from on the master's host.
   #[serde(default, rename = "keyFile", skip_serializing_if = "Option::is_none")]
   pub key_file: Option<String>,
+  /// For `health` answering `running`: the context window, in tokens, the instance opened its model with.
+  #[serde(default, rename = "contextTokens", skip_serializing_if = "Option::is_none")]
+  pub context_tokens: Option<u64>,
 }
 
 impl AdapterAnswer {

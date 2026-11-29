@@ -1162,11 +1162,19 @@
         "type": "object"
       },
       "DemandCard": {
-        "description": "One card of a demand granted: its node, and where the service's adapter reports them, the address its\ncallers reach the instance at and the file its key is read from.",
+        "description": "One card of a demand granted: its node, and where the service's adapter reports them, the address its\ncallers reach the instance at, the file its key is read from and the context window the instance opened\nits model with.",
         "properties": {
           "address": {
             "type": [
               "string",
+              "null"
+            ]
+          },
+          "contextTokens": {
+            "format": "uint64",
+            "minimum": 0,
+            "type": [
+              "integer",
               "null"
             ]
           },
@@ -1183,7 +1191,8 @@
         "required": [
           "nodeName",
           "address",
-          "keyFile"
+          "keyFile",
+          "contextTokens"
         ],
         "type": "object"
       },
@@ -2087,11 +2096,19 @@
         "type": "object"
       },
       "ServiceInstance": {
-        "description": "A node where a service stands now: where its adapter reports the instance answers its callers and the\nfile its key is read from, and how many demands are on it.",
+        "description": "A node where a service stands now: where its adapter reports the instance answers its callers, the file\nits key is read from and the context window it opened its model with, and how many demands are on it.",
         "properties": {
           "address": {
             "type": [
               "string",
+              "null"
+            ]
+          },
+          "contextTokens": {
+            "format": "uint64",
+            "minimum": 0,
+            "type": [
+              "integer",
               "null"
             ]
           },
@@ -2114,6 +2131,7 @@
           "nodeName",
           "address",
           "keyFile",
+          "contextTokens",
           "demands"
         ],
         "type": "object"

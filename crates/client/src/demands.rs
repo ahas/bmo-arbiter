@@ -76,13 +76,15 @@ pub enum DemandState {
 }
 
 /// One card of a demand granted: its node, and where the service's adapter reports them, the address its
-/// callers reach the instance at and the file its key is read from.
+/// callers reach the instance at, the file its key is read from and the context window the instance opened
+/// its model with.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct DemandCard {
   pub node_name: String,
   pub address: Option<String>,
   pub key_file: Option<String>,
+  pub context_tokens: Option<u64>,
 }
 
 /// What a card of a demand waits on.

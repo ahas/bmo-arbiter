@@ -186,6 +186,7 @@ impl World for StandWorld {
         detail: "done".into(),
         address: standing.then(|| format!("http://{node}.test/{}", declaration.service)),
         key_file: standing.then(|| format!("keys/{node}.key")),
+        context_tokens: standing.then_some(32_768),
         ..AdapterAnswer::default()
       }
     })
@@ -1048,6 +1049,11 @@ async fn a_demand_is_granted_where_its_service_stands_idle_else_where_it_comes_u
   assert_eq!(answered.cards[0].node_name, "a");
   assert_eq!(answered.cards[0].address.as_deref(), Some("http://a.test/vision"));
   assert_eq!(answered.cards[0].key_file.as_deref(), Some("keys/a.key"));
+  assert_eq!(
+    answered.cards[0].context_tokens,
+    Some(32_768),
+    "the window the instance opened is handed on"
+  );
   assert!(adapted(&stand).is_empty());
 
   // No idle instance left: b, whose coder of the same tier stands idle, hands the card over to it.

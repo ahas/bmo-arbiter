@@ -132,12 +132,13 @@ struct Stop {
   kind: StopKind,
 }
 
-/// Where a service stands on a node, as its adapter's `health` says: the address its callers reach it at
-/// and the file its key is read from.
+/// Where a service stands on a node, as its adapter's `health` says: the address its callers reach it at,
+/// the file its key is read from and the context window it opened its model with.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Instance {
   pub address: Option<String>,
   pub key_file: Option<String>,
+  pub context_tokens: Option<u64>,
 }
 
 /// The instance an adapter's `health` answers standing, or none where it does not answer `running`.
@@ -145,6 +146,7 @@ fn instance_of(answer: &AdapterAnswer) -> Option<Instance> {
   (answer.ok && answer.state.as_deref() == Some("running")).then(|| Instance {
     address: answer.address.clone(),
     key_file: answer.key_file.clone(),
+    context_tokens: answer.context_tokens,
   })
 }
 
@@ -190,6 +192,7 @@ fn card_at(node: &str, instance: &Instance) -> DemandCard {
     node_name: node.to_owned(),
     address: instance.address.clone(),
     key_file: instance.key_file.clone(),
+    context_tokens: instance.context_tokens,
   }
 }
 
@@ -1745,6 +1748,7 @@ impl Master {
               let instance = Instance {
                 address: card.address.clone(),
                 key_file: card.key_file.clone(),
+                context_tokens: card.context_tokens,
               };
               seats[at] = self.grant(&held, &card.node_name, &instance);
               continue;
@@ -2436,6 +2440,7 @@ impl Master {
                 node_name: node.clone(),
                 address: instance.address,
                 key_file: instance.key_file,
+                context_tokens: instance.context_tokens,
                 demands: book.as_ref().map_or(0, |book| book.granted_on(&placed.service_name, node)) as u32,
               })
             })

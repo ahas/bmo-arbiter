@@ -234,14 +234,15 @@ pub struct PlacedService {
   pub unsettled: Option<String>,
 }
 
-/// A node where a service stands now: where its adapter reports the instance answers its callers and the
-/// file its key is read from, and how many demands are on it.
+/// A node where a service stands now: where its adapter reports the instance answers its callers, the file
+/// its key is read from and the context window it opened its model with, and how many demands are on it.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct ServiceInstance {
   pub node_name: String,
   pub address: Option<String>,
   pub key_file: Option<String>,
+  pub context_tokens: Option<u64>,
   pub demands: u32,
 }
 

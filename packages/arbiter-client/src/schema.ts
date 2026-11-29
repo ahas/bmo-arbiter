@@ -589,10 +589,13 @@ export interface components {
         };
         /**
          * @description One card of a demand granted: its node, and where the service's adapter reports them, the address its
-         *     callers reach the instance at and the file its key is read from.
+         *     callers reach the instance at, the file its key is read from and the context window the instance opened
+         *     its model with.
          */
         DemandCard: {
             address: string | null;
+            /** Format: uint64 */
+            contextTokens: number | null;
             keyFile: string | null;
             nodeName: string;
         };
@@ -904,11 +907,13 @@ export interface components {
             loadedAt: number | null;
         };
         /**
-         * @description A node where a service stands now: where its adapter reports the instance answers its callers and the
-         *     file its key is read from, and how many demands are on it.
+         * @description A node where a service stands now: where its adapter reports the instance answers its callers, the file
+         *     its key is read from and the context window it opened its model with, and how many demands are on it.
          */
         ServiceInstance: {
             address: string | null;
+            /** Format: uint64 */
+            contextTokens: number | null;
             /** Format: uint32 */
             demands: number;
             keyFile: string | null;
