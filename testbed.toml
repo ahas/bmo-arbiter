@@ -97,4 +97,6 @@ brain="$HOME/.local/share/bmo-brain/deploy/bin/bmo-brain"
 # command or a hub console command that begins with bun.
 [artifact]
 keep = ["card"]
+# The tool's sources: the release runs the executable bin/ holds.
+drop = ["tools/gpu/src", "tools/gpu/Cargo.toml"]
 runtimes = ["bun"]
