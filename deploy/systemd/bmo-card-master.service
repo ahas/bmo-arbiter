@@ -5,9 +5,10 @@ After=network-online.target
 [Service]
 Type=simple
 # The deployed tree: its bin/ holds the master and its card/ the node arbiter the master installs on the
-# nodes. Bun runs a service's adapter where its command begins with bun.
+# nodes. Bun runs a service's adapter where its command begins with bun: the account's own where it stands, else
+# the one the release carries where it carries one (an artifact's runtime/bun).
 WorkingDirectory=%h/.local/share/bmo-arbiter/deploy
-Environment=PATH=%h/.bun/bin:%h/.cargo/bin:%h/.local/bin:/usr/local/bin:/usr/bin:/bin
+Environment=PATH=%h/.local/share/bmo-arbiter/deploy/runtime/bun:%h/.bun/bin:%h/.cargo/bin:%h/.local/bin:/usr/local/bin:/usr/bin:/bin
 Environment=BMO_DATA_DIR=%h/.local/share/bmo-arbiter/data
 # The deployment's own settings (docs/api.md, 「Settings」): the node service's address and token, the
 # master's own token, the declaration roots, the console script and the rival units, none of which this

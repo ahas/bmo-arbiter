@@ -6,12 +6,14 @@ install = 1
 restart = "systemctl --user restart bmo-card-master.service"
 
 [[needs]]
+build = true
 program = "cargo"
 what = "Builds the master and the hosted tool; the Rust toolchain from https://rustup.rs."
 
 [[needs]]
+build = true
 program = "bun"
-what = "Runs the TypeScript client's check, a service's adapter whose command begins with bun, and the jake hub's console a hub node is reached through; the Bun runtime from https://bun.sh."
+what = "Runs the TypeScript client's check, and on a machine that builds from source a service's adapter whose command begins with bun and the jake hub's console a hub node is reached through, which an artifact runs on the Bun it carries; the Bun runtime from https://bun.sh."
 
 [[needs]]
 program = "ssh"
@@ -45,7 +47,6 @@ CARD_MASTER_PORT={{port.arbiter.master}}
 CARD_MASTER_TOKEN={{token.arbiter.master}}
 CARD_NODE_URL=http://127.0.0.1:{{port.node.server}}
 CARD_NODE_TOKEN={{token.node.service}}
-BMO_BUN={{home}}/.bun/bin/bun
 BMO_HUB_CONSOLE={{checkout.jake}}/src/console/main.ts
 """
 

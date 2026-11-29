@@ -37,9 +37,9 @@ repository = "bmo-chat"
 # The master's binary and the hosted tool's executable.
 binaries = ["bmo-arbiter", "gpu-tool"]
 
-# The master runs from its own deploy tree. A release is a worktree of the commit, so the `card/` package
-# the master's install uploads to every node stands in it beside `bin/bmo-arbiter`, and the master reads
-# both through the deploy link (docs/api.md, 「Settings」, `BMO_CODE_ROOT`). Its unit is a `binary` one,
+# The master runs from its own deploy tree. A release, a worktree of the commit or the tree an artifact unpacks,
+# holds the `card/` package the master's install uploads to every node beside `bin/bmo-arbiter`, and the master
+# reads both through the deploy link (docs/api.md, 「Settings」, `BMO_CODE_ROOT`). Its unit is a `binary` one,
 # restarted only where its binary changed so no placement under way is cut, so no health is waited on.
 [deploy]
 root = "~/.local/share/bmo-arbiter"
@@ -91,3 +91,10 @@ brain="$HOME/.local/share/bmo-brain/deploy/bin/bmo-brain"
 [ -x "$brain" ] || exit 0
 "$brain" holder withdraw arbiter
 '''
+
+# The release a person's machine runs, packed as an artifact (bmo-testbed's docs/artifacts.md): the binaries, the
+# node arbiter's package the install uploads, the placed tool and the brain holder, with Bun to run an adapter
+# command or a hub console command that begins with bun.
+[artifact]
+keep = ["card"]
+runtimes = ["bun"]
