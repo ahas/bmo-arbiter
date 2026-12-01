@@ -6,6 +6,8 @@ edition.workspace = true
 license.workspace = true
 
 [dependencies]
+# The road a call takes within one machine: the arbiter's socket beside its port where one answers.
+bmo-app-transport.workspace = true
 futures-util.workspace = true
 reqwest.workspace = true
 schemars.workspace = true

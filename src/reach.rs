@@ -298,10 +298,11 @@ impl NodeRegistry {
     Self::at(url.trim(), &std::env::var(NODE_TOKEN).unwrap_or_default())
   }
 
-  /// The node service at `url`, asked with `token`.
+  /// The node service at `url`, asked with `token`, on the road the base transport gives it
+  /// (bmo-app-sdk's `docs/transport.md`): its socket where one answers beside its port on this
+  /// machine, the address itself for a node service elsewhere.
   pub fn at(url: &str, token: &str) -> Result<Self, String> {
-    let http = reqwest::Client::builder()
-      .tcp_keepalive(NODE_KEEP_ALIVE)
+    let http = bmo_app_transport::apply(reqwest::Client::builder().tcp_keepalive(NODE_KEEP_ALIVE), url)
       .build()
       .map_err(|fault| format!("no HTTP client could be made: {fault}"))?;
     let client = NodeClient::with_http(url, token, http).map_err(|why| format!("{NODE_URL}: {why}"))?;

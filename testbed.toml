@@ -22,7 +22,7 @@ personal_data_allowed = ["dev@ahas.io"]
 korean_ledger = "korean-ledger.json"
 # The crates of other repositories the arbiter may build on: the base libraries every unit may, and the
 # published client of the node service it calls (docs/api.md, 「The node service」).
-base_libraries = ["bmo-chat", "bmo-chat-client", "bmo-ui", "bmo-node-client"]
+base_libraries = ["bmo-app-transport", "bmo-chat", "bmo-chat-client", "bmo-ui", "bmo-node-client"]
 
 # The repository whose root holds the shared versions the manifests and the lock hold to.
 [check.shared_versions]

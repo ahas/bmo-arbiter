@@ -14,6 +14,8 @@ license = "MIT"
 
 [workspace.dependencies]
 axum = { version = "0.8.9", features = ["macros", "multipart", "ws"] }
+# The base library the road between units of one machine is taken by: the socket beside a port.
+bmo-app-transport = { path = "../../base/app-sdk/crates/transport" }
 dotenvy = "0.15.7"
 futures-util = "0.3.34"
 jsonschema = { version = "0.58.6", default-features = false }
@@ -43,6 +45,9 @@ test = false
 
 [dependencies]
 axum.workspace = true
+# The road between units of one machine: the socket beside its own port, and the socket beside the
+# node service it calls.
+bmo-app-transport = { workspace = true, features = ["serve"] }
 bmo-arbiter-client = { path = "crates/client" }
 bmo-arbiter-plugin = { path = "crates/plugin" }
 # The node service's published client, at the version this repository is built against (docs/api.md,

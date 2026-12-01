@@ -253,10 +253,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "bmo-app-transport"
+version = "0.0.0"
+dependencies = [
+ "axum",
+ "reqwest",
+ "tokio",
+]
+
+[[package]]
 name = "bmo-arbiter"
 version = "0.0.0"
 dependencies = [
  "axum",
+ "bmo-app-transport",
  "bmo-arbiter-client",
  "bmo-arbiter-plugin",
  "bmo-node-client",
@@ -285,6 +295,7 @@ dependencies = [
 name = "bmo-arbiter-client"
 version = "0.0.0"
 dependencies = [
+ "bmo-app-transport",
  "futures-util",
  "reqwest",
  "schemars",
@@ -308,6 +319,7 @@ dependencies = [
 name = "bmo-node-client"
 version = "0.0.0"
 dependencies = [
+ "bmo-app-transport",
  "futures-util",
  "reqwest",
  "schemars",

@@ -823,7 +823,9 @@ async fn stand(
   println!("bmo-arbiter: answering on 127.0.0.1:{}", listener.local_addr()?.port());
   let mut stopped = stopping;
   *api = Some(tokio::spawn(async move {
-    let drained = axum::serve(listener, router).with_graceful_shutdown(async move { stopped.set().await });
+    // Both roads answer this router: the loopback port, and the machine's socket beside it.
+    let drained = bmo_app_transport::serving(listener, router)
+      .with_graceful_shutdown(async move { stopped.set().await });
     if let Err(fault) = drained.await {
       eprintln!("bmo-arbiter: the API stopped — {fault}");
     }

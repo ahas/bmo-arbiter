@@ -11,7 +11,8 @@ use toml::{Table, Value};
 
 /// The crates of other repositories the arbiter may depend on: the base libraries, which know no unit, and
 /// the published client of the node service it calls (docs/api.md, 「The node service」).
-const OTHER_REPOSITORIES: [&str; 4] = ["bmo-chat", "bmo-chat-client", "bmo-ui", "bmo-node-client"];
+const OTHER_REPOSITORIES: [&str; 5] =
+  ["bmo-app-transport", "bmo-chat", "bmo-chat-client", "bmo-ui", "bmo-node-client"];
 
 /// The dependency tables a manifest or a target section may carry.
 const DEPENDENCY_TABLES: [&str; 5] = [
