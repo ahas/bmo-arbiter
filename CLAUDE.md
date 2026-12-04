@@ -4,13 +4,8 @@ These rules hold every change to this repository.
 
 ## The documents come first
 
-- `docs/` is the canonical statement of what the arbiter does; the code is one realisation of it. Before
-  changing code, read the document covering that area: `docs/api.md` for every route, protocol, file,
-  verb, setting and code; `docs/node-arbiter.md` for the node arbiter; `docs/placement.md` for units, the
-  dump store, the master and the rules; `docs/PERSONAL-DATA.md` for what no file may hold.
-- A change that would make a document wrong or incomplete repairs the document first, stating what is
-  true now, and the code is written to match. A change to the boundary repairs `docs/api.md` in the same
-  commit and moves no version (`docs/api.md`, 「Versions」).
+- **A document is optional.** Where one is written, it states concise structural facts and goals only, as
+  "feature A works through B"; an existing one that says far more may be cut down to that.
 - A document states what is true now: no change history, no rationale told through an earlier design,
   no pasted source, signature or config fragment, and no file-and-line pins.
 
