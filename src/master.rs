@@ -51,6 +51,12 @@ const IS_DONE: &str = " is done";
 // (docs/placement.md, 「Yielding by the process」).
 const PROCESS_YIELDS: &str = "process-yields.json";
 
+// The master's record of the card each work key was last granted on, beside the rules, so a restarted master
+// still sends work back to the card holding its state (docs/placement.md, 「Demands」).
+const WORK_CARDS: &str = "work-cards.json";
+// How many work keys that record keeps, the least recently granted dropped first.
+const WORK_CARDS_KEPT: usize = 4096;
+
 /// A node's shell, as far as the master uses it: a command run there.
 pub trait Shell: Send + Sync {
   fn exec<'a>(&'a self, command: &'a str) -> BoxFuture<'a, RunResult>;
@@ -102,6 +108,20 @@ pub trait World: Send + Sync {
 #[derive(Debug, Clone, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct ProcessYields {
   pub stopped: Vec<StoppedOccupant>,
+}
+
+/// The card each work key was last granted on, kept beside the rules so a master restarted meanwhile still
+/// prefers it, the least recently granted first.
+#[derive(Debug, Clone, Default, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct WorkCards {
+  pub cards: Vec<WorkCard>,
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkCard {
+  pub work_key: String,
+  pub node_name: String,
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -317,11 +337,13 @@ pub struct Master {
   runs: HashSet<RunKey>,
   answers_out: mpsc::UnboundedSender<Answered>,
   answers_in: mpsc::UnboundedReceiver<Answered>,
-  // A service being brought up for a demand, by node; the node each work key was last granted on; and why
-  // a demand's last bring failed, until another begins.
+  // A service being brought up for a demand, by node; the node each work key was last granted on, with the
+  // count of the grant that last named it; and the node and why of a demand's last bring that failed, until
+  // another begins.
   bringing: HashMap<String, Bringing>,
-  work_cards: HashMap<String, String>,
-  start_failed: HashMap<i64, String>,
+  work_cards: HashMap<String, (String, u64)>,
+  work_grants: u64,
+  start_failed: HashMap<i64, (String, String)>,
   // The yields a bring under way brings a service back from, by service and node: kept again where it fails.
   returns: HashMap<(String, String), Stop>,
   rules_error: Option<String>,
@@ -417,6 +439,7 @@ impl Master {
       answers_in,
       bringing: HashMap::new(),
       work_cards: HashMap::new(),
+      work_grants: 0,
       start_failed: HashMap::new(),
       returns: HashMap::new(),
       rules_error: None,
@@ -436,6 +459,7 @@ impl Master {
       places_handed: HashSet::new(),
     };
     master.read_yields();
+    master.read_work_cards();
     master
   }
 
@@ -490,6 +514,44 @@ impl Master {
     let text = serde_json::to_string_pretty(&kept).expect("process yields serialize");
     if let Err(fault) = write_whole(&self.yields_file(), &text) {
       self.world.log(&format!("master: {PROCESS_YIELDS} was not written: {fault}"));
+    }
+  }
+
+  fn work_cards_file(&self) -> PathBuf {
+    self.rules_file.parent().unwrap_or(Path::new(".")).join(WORK_CARDS)
+  }
+
+  /// The card each work key was last granted on, as a master before this one kept it, read back at its start
+  /// so work still goes back to the card holding its state.
+  pub fn read_work_cards(&mut self) {
+    let Ok(text) = std::fs::read_to_string(self.work_cards_file()) else { return };
+    match serde_json::from_str::<WorkCards>(&text) {
+      Ok(read) => {
+        let kept = read.cards.len().saturating_sub(WORK_CARDS_KEPT);
+        for one in read.cards.into_iter().skip(kept) {
+          self.work_grants += 1;
+          self.work_cards.insert(one.work_key, (one.node_name, self.work_grants));
+        }
+      }
+      Err(fault) => self.world.log(&format!("master: {WORK_CARDS} does not read: {fault}")),
+    }
+  }
+
+  fn save_work_cards(&self) {
+    let mut cards: Vec<(&String, &(String, u64))> = self.work_cards.iter().collect();
+    cards.sort_by_key(|(_, (_, granted))| *granted);
+    let kept = WorkCards {
+      cards: cards
+        .into_iter()
+        .map(|(key, (node, _))| WorkCard {
+          work_key: key.clone(),
+          node_name: node.clone(),
+        })
+        .collect(),
+    };
+    let text = serde_json::to_string(&kept).expect("work cards serialize");
+    if let Err(fault) = write_whole(&self.work_cards_file(), &text) {
+      self.world.log(&format!("master: {WORK_CARDS} was not written: {fault}"));
     }
   }
 
@@ -1240,16 +1302,17 @@ impl Master {
     Opening::Bring(handover)
   }
 
-  /// The card a demand of the service is granted next by the one rule — where it stands idle, else where it
-  /// can be brought up, the card its work key was last granted on first among those equally open, then the
-  /// placement's order, never a card that would put it above its ceiling or its pool above its limit —
-  /// with every card's opening, which says what it waits on where none is open.
+  /// The card a demand of the service is granted next by the one rule — the card its work key was last
+  /// granted on wherever it stands idle there or can be brought up there, else where it stands idle, else
+  /// where it can be brought up, then the placement's order, never a card that would put it above its
+  /// ceiling or its pool above its limit — with every card's opening, which says what it waits on where none
+  /// is open.
   #[allow(clippy::too_many_arguments)]
   fn choose(
     &self,
     rules: &Rules,
     declaration: &Declaration,
-    work_key: Option<&str>,
+    last: Option<&str>,
     seated: &HashMap<String, Vec<String>>,
     limits: &Limits,
     placements: &Placements,
@@ -1270,7 +1333,6 @@ impl Master {
         (node.clone(), opening)
       })
       .collect();
-    let last = work_key.and_then(|key| self.work_cards.get(key));
     let chosen = openings
       .iter()
       .filter_map(|(node, opening)| {
@@ -1279,7 +1341,7 @@ impl Master {
           Opening::Bring(_) => 1,
           _ => return None,
         };
-        Some(((open, u8::from(Some(node) != last)), (node, opening)))
+        Some(((u8::from(Some(node.as_str()) != last), open), (node, opening)))
       })
       .min_by_key(|(rank, _)| *rank)
       .map(|(_, (node, opening))| (node.clone(), opening.clone()));
@@ -1327,7 +1389,7 @@ impl Master {
     limits: &Limits,
     placements: &Placements,
   ) -> Option<(String, Opening)> {
-    let last = held.work_key.as_ref().and_then(|key| self.work_cards.get(key));
+    let last = self.last_card(held);
     placements
       .nodes_of(&declaration.service)
       .iter()
@@ -1357,7 +1419,7 @@ impl Master {
         let rank = (
           std::cmp::Reverse(worst),
           stands,
-          u8::from(Some(node) != last),
+          u8::from(Some(node.as_str()) != last),
           std::cmp::Reverse(latest),
         );
         Some((rank, (node.clone(), opening)))
@@ -1404,9 +1466,32 @@ impl Master {
   /// A card granted, the node kept as the one its work key was last granted on.
   fn grant(&mut self, held: &Held, node: &str, instance: &Instance) -> Seat {
     if let Some(key) = &held.work_key {
-      self.work_cards.insert(key.clone(), node.to_owned());
+      self.work_grants += 1;
+      let moved = self.work_cards.get(key).is_none_or(|(at, _)| at != node);
+      self.work_cards.insert(key.clone(), (node.to_owned(), self.work_grants));
+      if self.work_cards.len() > WORK_CARDS_KEPT
+        && let Some(oldest) = self
+          .work_cards
+          .iter()
+          .min_by_key(|(_, (_, granted))| *granted)
+          .map(|(key, _)| key.clone())
+      {
+        self.work_cards.remove(&oldest);
+      }
+      if moved {
+        self.save_work_cards();
+      }
     }
     Seat::Granted(card_at(node, instance))
+  }
+
+  /// The card the demand goes back to first: the one its work key was last granted on, where the demand's own
+  /// last bring did not fail there and its service's start does not keep failing there.
+  fn last_card(&self, held: &Held) -> Option<&str> {
+    let (node, _) = self.work_cards.get(held.work_key.as_deref()?)?;
+    let failed_here = self.start_failed.get(&held.id).is_some_and(|(at, _)| at == node)
+      || self.yields_failed.contains_key(&(held.service.clone(), node.clone(), "start"));
+    (!failed_here).then_some(node.as_str())
   }
 
   /// The service brought up on the node for a demand, apart from the rounds: the occupants of its tier
@@ -1579,7 +1664,7 @@ impl Master {
         }
       }
       if let Err(why) = &started {
-        self.start_failed.insert(demand, why.clone());
+        self.start_failed.insert(demand, (node.clone(), why.clone()));
       }
       book.seat(demand, seats, held.reason.clone());
     }
@@ -1719,7 +1804,7 @@ impl Master {
               continue;
             }
             let (chosen, seen) =
-              self.choose(&rules, &declaration, held.work_key.as_deref(), &seated, &limits, &placements);
+              self.choose(&rules, &declaration, self.last_card(&held), &seated, &limits, &placements);
             openings = Some(seen);
             if let Some((to, opening)) = chosen {
               if let Some(using) = seated.get_mut(&node)
@@ -1754,7 +1839,7 @@ impl Master {
               continue;
             }
             let (chosen, seen) =
-              self.choose(&rules, &declaration, held.work_key.as_deref(), &seated, &limits, &placements);
+              self.choose(&rules, &declaration, self.last_card(&held), &seated, &limits, &placements);
             openings = Some(seen);
             if let Some((to, opening)) = chosen {
               seats[at] = self.take_card(&held, &declaration, &to, opening, &placements, &mut seated);
@@ -1829,7 +1914,7 @@ impl Master {
       let openings = match openings {
         None if waits => Some(
           self
-            .choose(&rules, &declaration, held.work_key.as_deref(), &seated, &limits, &placements)
+            .choose(&rules, &declaration, self.last_card(&held), &seated, &limits, &placements)
             .1,
         ),
         seen => seen,
@@ -1895,7 +1980,7 @@ impl Master {
     if seats.iter().all(|seat| matches!(seat, Seat::Granted(_) | Seat::Lent(_))) {
       return None;
     }
-    if let Some(why) = self.start_failed.get(&held.id) {
+    if let Some((_, why)) = self.start_failed.get(&held.id) {
       return Some(DemandReason {
         code: DemandWait::StartFailed,
         text: format!("{service} did not start ({why}); it is tried again at the next round"),
@@ -1944,7 +2029,7 @@ impl Master {
       });
     }
     let openings = openings.unwrap_or_else(|| {
-      self.choose(rules, declaration, held.work_key.as_deref(), seated, limits, placements).1
+      self.choose(rules, declaration, self.last_card(held), seated, limits, placements).1
     });
     let named = |pick: fn(&Opening) -> Option<&String>| -> Vec<String> {
       openings

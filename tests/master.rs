@@ -1167,6 +1167,75 @@ async fn the_work_key_prefers_the_card_that_last_served_it() {
 }
 
 #[tokio::test]
+async fn the_work_key_leaves_its_card_only_while_that_card_is_in_use() {
+  let both: &[&str] = &["a", "b"];
+  let (mut master, _stand, demands) =
+    demanding(both, two_engines(), &[("vision", both)], &["vision a", "vision b"]).await;
+  let keyed = ask(&demands, "vision", None, Some("session-7"));
+  rounds(&mut master, 1).await;
+  assert_eq!(granted_on(&demands, keyed), ["a"]);
+  demands.book.lock().unwrap().give_back(keyed);
+  rounds(&mut master, 1).await;
+
+  // Another demand takes a first: the key's next demand goes to b rather than wait.
+  let other = ask(&demands, "vision", None, None);
+  rounds(&mut master, 1).await;
+  assert_eq!(granted_on(&demands, other), ["a"]);
+  let again = ask(&demands, "vision", None, Some("session-7"));
+  rounds(&mut master, 1).await;
+  assert_eq!(granted_on(&demands, again), ["b"]);
+}
+
+/// A master over two nodes with the vision engine standing on a alone, started from a record that says the
+/// work key `session-7` was last granted on b, as a master restarted after that grant finds it.
+async fn restarted_with_session_on_b() -> (Master, Arc<Stand>, Arc<Demands>) {
+  let both: &[&str] = &["a", "b"];
+  let (_, stand) = master_of(slave(9000.0, store_resident(), None, json!([])), both, None);
+  *stand.declared.lock().unwrap() = two_engines();
+  placed(&stand, &[("vision", both)]);
+  stand.running.lock().unwrap().insert("vision a".into());
+  let kept = json!({ "cards": [{ "workKey": "session-7", "nodeName": "b" }] });
+  std::fs::write(stand.dir.join("work-cards.json"), kept.to_string()).unwrap();
+  let mut master = Master::new(Arc::new(StandWorld(stand.clone())), stand.dir.join("card-rules.yaml"), 2.0);
+  let demands = Arc::new(Demands::default());
+  master.attach_demands(demands.clone());
+  master.discover().await;
+  rounds(&mut master, 2).await;
+  (master, stand, demands)
+}
+
+#[tokio::test]
+async fn a_restarted_master_brings_the_engine_up_again_on_the_card_its_work_key_was_last_granted_on() {
+  let (mut master, stand, demands) = restarted_with_session_on_b().await;
+
+  // The engine stands idle on a, and b is free: the key goes back to b and the engine is brought up there.
+  let keyed = ask(&demands, "vision", None, Some("session-7"));
+  let plain = ask(&demands, "vision", None, None);
+  rounds(&mut master, 3).await;
+  assert_eq!(
+    (granted_on(&demands, keyed), granted_on(&demands, plain)),
+    (vec!["b".to_owned()], vec!["a".to_owned()])
+  );
+  assert_eq!(adapted(&stand), ["vision start b"]);
+}
+
+#[tokio::test]
+async fn a_work_key_whose_card_fails_to_start_its_engine_goes_where_the_engine_stands() {
+  let (mut master, stand, demands) = restarted_with_session_on_b().await;
+  stand.refused.lock().unwrap().insert("vision start b".into());
+
+  let keyed = ask(&demands, "vision", None, Some("session-7"));
+  rounds(&mut master, 4).await;
+  assert_eq!(granted_on(&demands, keyed), ["a"]);
+  assert_eq!(adapted(&stand), ["vision start b"]);
+
+  // The grant on a is kept as the key's card from then on.
+  let kept = std::fs::read_to_string(stand.dir.join("work-cards.json")).unwrap();
+  let kept: Value = serde_json::from_str(&kept).unwrap();
+  assert_eq!(kept, json!({ "cards": [{ "workKey": "session-7", "nodeName": "a" }] }));
+}
+
+#[tokio::test]
 async fn an_engine_in_use_is_never_stopped_for_its_own_tier_and_a_lower_tier_takes_its_card_and_gives_it_back()
  {
   let services = vec![

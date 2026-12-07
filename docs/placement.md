@@ -420,8 +420,12 @@ sequenceDiagram
   on a card that is free, or where the service fits beside what stands there (「Services that fit share a
   card」 below), or whose standing occupant of the service's tier has no demand on it and a turn not in use,
   which is made to yield — by its process as a hand-over, else by its units or its turn as the rules say —
-  and the service is brought up there. Among cards equally open, the one the master last
-  granted the demand's work key on comes first, so work that left its state on a card goes back to it. A
+  and the service is brought up there. The card the master last granted the demand's work key on comes
+  first wherever it is open this way, the service standing idle there or able to be brought up there, so
+  work that left its state on a card goes back to it and goes elsewhere only while that card is in use,
+  held or gone, or where the demand's own bring failed there or the service's start keeps failing there.
+  The master keeps the card of each work key in `placements/work-cards.json` beside the rules, the 4096
+  most recently granted, so a master restarted meanwhile still sends the work back. A
   card a claim or a ticket of a lower tier holds is never chosen, a card holds one demand of a service at a
   time and demands of several services only where each stands or fits there, and
   no card is chosen that would put the service above its ceiling or the demand's pool above its limit

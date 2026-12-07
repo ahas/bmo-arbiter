@@ -586,8 +586,9 @@ The node arbiter reads the occupants and rules files again within a second of a 
   `placements/services-request.json` (the placement under way, journaled step by step),
   `placements/process-yields.json` (`stopped`, each service and node it stopped to yield the card and
   that stands there no more, with the reason and its `kind`, `yield` to be brought back or `handover` not
-  to be; `docs/placement.md`, 「Yielding by the process」) and the descriptions folder (「Unit
-  descriptions」).
+  to be; `docs/placement.md`, 「Yielding by the process」), `placements/work-cards.json` (`cards`, each
+  work key with the node it was last granted on, `workKey` and `nodeName`, the least recently granted
+  first; `docs/placement.md`, 「Demands」) and the descriptions folder (「Unit descriptions」).
 
 ## What the arbiter calls
 
