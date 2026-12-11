@@ -1189,8 +1189,13 @@ class UnitsApi:
         rules, self.rules_read, self.rules_error = units_mod.read_rules(self.rules_path)
         # Rules that cannot be read leave those read before standing, the claimants with them.
         if self.rules_error is None:
-            self.rules = rules
-            self.card.take_rules(rules)
+            try:
+                units_mod.claimants_of(rules)
+            except units_mod.RulesRefused as fault:
+                self.rules_error = str(fault)
+            else:
+                self.rules = rules
+                self.card.take_rules(rules)
         line = f"{time.strftime('%Y-%m-%dT%H:%M:%S%z')} {'read' if self.rules_error is None else 'not read: ' + self.rules_error}"
         try:
             with self.rules_path.with_name("rules.log").open("a") as log:

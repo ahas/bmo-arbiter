@@ -1708,7 +1708,7 @@ async fn no_rank_takes_a_card_a_claim_or_the_bench_holds_and_a_claim_takes_a_car
   rewrite_rules(
     &stand,
     &format!(
-      "{RULES}\noccupants:\n  - {{ name: trainer, claims: true, first: true, tier: 0, seen_by: {{ tickets: true }} }}\n"
+      "{RULES}\noccupants:\n  - {{ name: trainer, claims: true, first: true, tier: 0, seen_by: {{ tickets: true }}, ram_free: 0 }}\n"
     ),
   );
   rounds(&mut master, 1).await;
@@ -2215,7 +2215,7 @@ async fn a_claimants_ticket_held_behind_a_running_demand_takes_nothing_from_it_u
   rewrite_rules(
     &stand,
     &format!(
-      "occupants:\n  - {{ name: tester, claims: true, first: true, tier: 0, seen_by: {{ tickets: true }} }}\n{}",
+      "occupants:\n  - {{ name: tester, claims: true, first: true, tier: 0, seen_by: {{ tickets: true }}, ram_free: 0 }}\n{}",
       RULES.trim_start()
     ),
   );

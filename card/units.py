@@ -714,20 +714,34 @@ class Claimant:
     waits_behind_s: float = WAITS_BEHIND_S
 
 
+class RulesRefused(ValueError):
+    """The rules pushed to the node leave out, or give wrongly, a value a claimant must declare."""
+
+
+def ram_free_of(one: dict) -> int | None:
+    """The host memory a claimant keeps available, in bytes, None for `all`; refused where the rules do not say."""
+    free = one.get("ramFree")
+    if free == "all":
+        return None
+    if isinstance(free, (int, float)) and not isinstance(free, bool) and free >= 0:
+        return int(float(free) * GIB)
+    raise RulesRefused(f"occupant {one['name']}: ramFree must be given as a number of GiB of 0 or more, or all")
+
+
 def claimants_of(rules: dict | None) -> list[Claimant]:
-    """The claimants the node's rules declare, in their order; an entry not understood is passed over."""
+    """The claimants the node's rules declare, in their order; an entry not understood is passed over, and one
+    that gives no `ramFree` is refused."""
     found = []
     for one in (rules or {}).get("occupants") or []:
         if not isinstance(one, dict) or not isinstance(one.get("name"), str) or not one.get("claims"):
             continue
         seen = one.get("seenBy") if isinstance(one.get("seenBy"), dict) else {}
-        free = one.get("ramFree", 0)
         waits = one.get("waitsBehindS", WAITS_BEHIND_S)
         found.append(Claimant(
             one["name"], first=one.get("first", True) is not False, tickets=seen.get("tickets", True) is not False,
             cgroup=seen.get("cgroup") if isinstance(seen.get("cgroup"), str) else None,
             containers=seen.get("containers") if isinstance(seen.get("containers"), str) else None,
-            ram_free_bytes=None if free == "all" else int(float(free) * GIB) if isinstance(free, (int, float)) else 0,
+            ram_free_bytes=ram_free_of(one),
             waits_behind_s=float(waits) if isinstance(waits, (int, float)) and not isinstance(waits, bool) and waits >= 0
             else WAITS_BEHIND_S))
     return found

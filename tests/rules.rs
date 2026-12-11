@@ -172,7 +172,7 @@ fn what_a_node_is_pushed_is_the_json_its_slave_reads() {
 #[test]
 fn every_occupant_entry_gives_its_tier_a_claimant_says_its_own_and_one_with_none_stands_at_two() {
   let rules = read(
-    "occupants:\n  - { name: runner, claims: true, first: true, tier: 0, seen_by: { tickets: true } }\n  - { name: trainer, claims: false, tier: 0.5 }\n  - { name: speaker, claims: false, tier: 1 }\n  - { name: quiet, claims: false }\n",
+    "occupants:\n  - { name: runner, claims: true, first: true, tier: 0, seen_by: { tickets: true }, ram_free: 0 }\n  - { name: trainer, claims: false, tier: 0.5 }\n  - { name: speaker, claims: false, tier: 1 }\n  - { name: quiet, claims: false }\n",
   );
   assert_eq!(rules.occupants.len(), 1);
   assert_eq!(rules.occupants[0].tier, Num(0.0));
@@ -226,19 +226,21 @@ fn a_unit_without_a_required_key_is_refused_naming_the_unit_and_the_key() {
 
 #[test]
 fn an_occupant_or_a_group_without_a_required_key_is_refused_naming_it_and_the_key() {
-  let claimant =
-    "occupants:\n  - { name: joy, claims: true, first: true, tier: 0, seen_by: { tickets: true } }\n";
+  let claimant = "occupants:\n  - { name: joy, claims: true, first: true, tier: 0, seen_by: { tickets: true }, ram_free: 0 }\n";
   assert!(parse_rules(claimant, RULES_FILE).is_ok());
   for (key, text) in [
     ("claims", "occupants:\n  - { name: joy, tier: 0 }\n"),
     (
       "first",
-      "occupants:\n  - { name: joy, claims: true, tier: 0, seen_by: { tickets: true } }\n",
+      "occupants:\n  - { name: joy, claims: true, tier: 0, seen_by: { tickets: true }, ram_free: 0 }\n",
     ),
-    ("seen_by.tickets", "occupants:\n  - { name: joy, claims: true, first: true, tier: 0 }\n"),
+    (
+      "seen_by.tickets",
+      "occupants:\n  - { name: joy, claims: true, first: true, tier: 0, ram_free: 0 }\n",
+    ),
     (
       "tier",
-      "occupants:\n  - { name: joy, claims: true, first: true, seen_by: { tickets: true } }\n",
+      "occupants:\n  - { name: joy, claims: true, first: true, seen_by: { tickets: true }, ram_free: 0 }\n",
     ),
   ] {
     let fault = refusal(text);
@@ -257,4 +259,19 @@ fn a_size_or_a_cap_left_null_is_refused_rather_than_read_as_nought() {
   assert!(fault.contains("units[0].vram_mib must be given for unit voice/x"), "{fault}");
   let fault = refusal("nodes:\n  - name: g\n    select: {}\n    reserve_mib: 0\n    ram_max_gib:\n");
   assert!(fault.contains("nodes[0].ram_max_gib must be given for node group g"), "{fault}");
+}
+
+const CLAIMANT: &str =
+  "occupants:\n  - { name: joy, claims: true, first: true, tier: 0, seen_by: { tickets: true }";
+
+#[test]
+fn ram_free_left_out_is_refused_naming_the_occupant_and_the_key() {
+  let fault = refusal(&format!("{CLAIMANT} }}\n"));
+  assert!(fault.contains("occupants[0].ram_free must be given for occupant joy"), "{fault}");
+}
+
+#[test]
+fn ram_free_left_null_is_refused_naming_the_occupant_and_the_key() {
+  let fault = refusal(&format!("{CLAIMANT}, ram_free: }}\n"));
+  assert!(fault.contains("occupants[0].ram_free must be given for occupant joy"), "{fault}");
 }

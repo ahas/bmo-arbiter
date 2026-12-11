@@ -366,11 +366,10 @@ impl Reader<'_> {
         given
       }
     };
-    let ram_free = match value.get("ram_free") {
-      None | Some(Yaml::Null) => RamFree::GiB(Num(0.0)),
-      Some(Yaml::Text(word)) if word == "all" => RamFree::All,
-      Some(Yaml::Number(size)) if size.is_finite() && *size >= 0.0 => RamFree::GiB(Num(*size)),
-      Some(_) => {
+    let ram_free = match self.given(value.get("ram_free"), &format!("{place}.ram_free"), &owner)? {
+      Yaml::Text(word) if word == "all" => RamFree::All,
+      Yaml::Number(size) if size.is_finite() && *size >= 0.0 => RamFree::GiB(Num(*size)),
+      _ => {
         return self.fail(format!("{place}.ram_free must be a number of GiB of 0 or more, or all"));
       }
     };

@@ -581,9 +581,10 @@ The node arbiter reads the occupants and rules files again within a second of a 
   keeps the deployment and read by the master alone, again whenever it changes. Its four parts —
   `occupants`, `nodes`, `units`, `rules` — are `docs/placement.md`, 「The rules」. An `occupants` entry is
   `name`, `claims` (required, `true` or `false`) and `tier` (a number, zero or more; required with
-  `claims: true`, else `2` where absent), and with `claims: true` also `first` and `seen_by.tickets`
-  (required), `seen_by`'s other keys, `ram_free` and `waits_behind_s` (seconds, zero or more; `600` where
-  absent); one without `claims: true` holds no other key. A `nodes` entry says its `reserve_mib` (required),
+  `claims: true`, else `2` where absent), and with `claims: true` also `first`, `seen_by.tickets`
+  and `ram_free` (GiB of zero or more, or `all`; all three required), `seen_by`'s other keys and
+  `waits_behind_s` (seconds, zero or more; `600` where absent); one without `claims: true` holds no other
+  key. A `nodes` entry says its `reserve_mib` (required),
   and a `units` entry its `priority`, `hold.max_wait_s`, `load_s` and `unload_s` (all required, a number of
   zero or more); a file that leaves one out is refused, the fault naming the unit or occupant and the key.
   A file that does not read leaves the last one read standing and is said in `master.rulesError`.

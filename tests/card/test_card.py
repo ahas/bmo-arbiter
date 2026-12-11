@@ -142,6 +142,27 @@ class ClaimantsTest(unittest.TestCase):
         self.assertEqual(units.placing_of(None, "svc").of("store"), "disk")
         self.assertEqual(units.claimants_of(None), [])
 
+    def test_a_claimant_with_no_ram_free_is_refused_naming_the_occupant_and_the_field(self) -> None:
+        with self.assertRaisesRegex(units.RulesRefused, "occupant tester: ramFree must be given"):
+            units.claimants_of({"occupants": [{"name": "tester", "claims": True}]})
+
+    def test_a_claimant_with_a_null_ram_free_is_refused_naming_the_occupant_and_the_field(self) -> None:
+        with self.assertRaisesRegex(units.RulesRefused, "occupant tester: ramFree must be given"):
+            units.claimants_of({"occupants": [{"name": "tester", "claims": True, "ramFree": None}]})
+
+    def test_rules_that_refuse_a_claimant_leave_the_rules_read_before_standing(self) -> None:
+        with tempfile.TemporaryDirectory() as root:
+            path = Path(root) / "rules.json"
+            api = card.UnitsApi(card.Card("", "", Path(root) / ".gpu.lock", [], Path(root)), None, None, path, "v")
+            path.write_text('{"occupants": [{"name": "tester", "claims": true, "ramFree": 4}]}')
+            api.read_rules()
+            self.assertIsNone(api.rules_error)
+            path.write_text('{"occupants": [{"name": "tester", "claims": true}]}')
+            os.utime(path, (1, 1))
+            api.read_rules()
+            self.assertIn("occupant tester: ramFree", api.rules_error or "")
+            self.assertEqual([one.ram_free_bytes for one in api.card.claimants], [4 << 30])
+
 
 class DeclaredServiceTest(unittest.TestCase):
     def test_read_from_the_process_environment_and_none_where_it_says_nothing_or_is_gone(self) -> None:
@@ -2122,7 +2143,7 @@ class ClaimLowersTest(unittest.IsolatedAsyncioTestCase):
         broker = card.Card("k", "127.0.0.1", root / ".gpu.lock", [], root)
         broker.units = units.Units("svc", StandInOwner([(1, "weights", 1 << 30)]), units.Store(root / "units.store"),
                                    available=lambda: 1 << 40)
-        broker.take_rules({"occupants": [{"name": "tester", "claims": True}], "groups": [{"name": "g", "dump": "ram"}]})
+        broker.take_rules({"occupants": [{"name": "tester", "claims": True, "ramFree": 0}], "groups": [{"name": "g", "dump": "ram"}]})
         broker.held = True
         told: list[bytes] = []
 
@@ -2156,7 +2177,7 @@ class LendingTest(unittest.TestCase):
             lock = Path(root) / ".gpu.lock"
             broker = card.Card("", "", lock, [], Path(root))
             rules = Path(root) / "rules.json"
-            rules.write_text('{"occupants": [{"name": "tester", "claims": true, "seenBy": {"cgroup": "tester-agent.service"}}]}')
+            rules.write_text('{"occupants": [{"name": "tester", "claims": true, "ramFree": 0, "seenBy": {"cgroup": "tester-agent.service"}}]}')
             (Path(root) / "occupants").write_text("desktop *\n")
             env = {"CARD_DESKTOP": "1", "CARD_OCCUPANTS": str(Path(root) / "occupants"), "CARD_STORE": f"{root}/units.store", "CARD_RULES": str(rules)}
             names = [name for name, _ in card.rules(broker, None, lock, env)]

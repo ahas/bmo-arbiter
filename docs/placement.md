@@ -752,7 +752,7 @@ sequenceDiagram
     (required) and its `tier` (「Tiers」). One with `claims: true` takes the card outright, and says whether
     it stands `first` (required), how it is `seen_by` (its `tickets`, required, a `containers` prefix, and
     only where neither sees it a unit's `cgroup`, whose processes claim only on the card), its `tier`
-    (required), the host memory it needs (`ram_free`, GiB or `all`) and how long a ticket of it waits behind
+    (required), the host memory it needs (`ram_free`, GiB or `all`; required) and how long a ticket of it waits behind
     the demands that stood before it (`waits_behind_s`); `docs/node-arbiter.md`, 「Claimants」, is what each
     means. One without says its tier alone. Every node is pushed all of the claimants.
   - **`nodes`** — groups of nodes chosen by their row in the node service, never by name: a `select` on
