@@ -189,9 +189,9 @@ keeps its model on it until another asks for the card.
   whatever its account starts, a person's shell, a build or a browser among them, and none of that is
   the claimant's work on the card.
 - **What the rules say of each claimant:**
-  - `first` — it stands first on every node whatever the occupants file says (「The occupants」);
-  - `seen_by.tickets` — a ticket it asks of the hold under its name is its claim (「The hold」); this is
-    the ground a claimant is expected to use, and the default;
+  - `first` — required: it stands first on every node whatever the occupants file says (「The occupants」);
+  - `seen_by.tickets` — required, `true` or `false`: a ticket it asks of the hold under its name is its
+    claim (「The hold」); this is the ground a claimant is expected to use;
   - `seen_by.containers` — a running container whose name starts with this prefix, as the node's
     container runtimes list it, is its claim, and a process inside such a container is the claimant's on
     the card;
@@ -200,8 +200,9 @@ keeps its model on it until another asks for the card.
     The unit is looked for as a system unit and as the node account's own user unit, or named outright
     by a cgroup's path;
   - `ram_free` — required: the host memory, in GiB, the node keeps available while it claims, or `all`,
-    every dump kept in host memory written out; a claimant without it is refused, and the node keeps the
-    rules it read before (`docs/placement.md`, 「Host memory」);
+    every dump kept in host memory written out (`docs/placement.md`, 「Host memory」);
+  - a claimant that leaves out `first`, `seen_by.tickets` or `ram_free` is refused, the fault naming the
+    occupant and the key, and the node keeps the rules it read before;
   - `waits_behind_s` — the most seconds a ticket of it waits behind the master's demands that stood on the
     card before it (below), `600` where the rules say none; `0` never waits.
 - **A claimant's ticket waits behind the demands that came before it, for a bounded time.** A ticket of

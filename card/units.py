@@ -728,22 +728,37 @@ def ram_free_of(one: dict) -> int | None:
     raise RulesRefused(f"occupant {one['name']}: ramFree must be given as a number of GiB of 0 or more, or all")
 
 
+def flag_of(given: object, owner: str, key: str) -> bool:
+    """A true or false a claimant must declare; refused where the rules leave it out or give another."""
+    if isinstance(given, bool):
+        return given
+    raise RulesRefused(f"occupant {owner}: {key} must be given as true or false")
+
+
+def waits_behind_of(one: dict) -> float:
+    """The most seconds a ticket of the claimant waits: the `600` the documents give where the rules say none,
+    refused where they give something else than a number of seconds of zero or more."""
+    waits = one.get("waitsBehindS", WAITS_BEHIND_S)
+    if isinstance(waits, (int, float)) and not isinstance(waits, bool) and waits >= 0:
+        return float(waits)
+    raise RulesRefused(f"occupant {one['name']}: waitsBehindS must be a number of seconds of 0 or more")
+
+
 def claimants_of(rules: dict | None) -> list[Claimant]:
     """The claimants the node's rules declare, in their order; an entry not understood is passed over, and one
-    that gives no `ramFree` is refused."""
+    that gives no `first`, `seenBy.tickets` or `ramFree` is refused."""
     found = []
     for one in (rules or {}).get("occupants") or []:
         if not isinstance(one, dict) or not isinstance(one.get("name"), str) or not one.get("claims"):
             continue
         seen = one.get("seenBy") if isinstance(one.get("seenBy"), dict) else {}
-        waits = one.get("waitsBehindS", WAITS_BEHIND_S)
         found.append(Claimant(
-            one["name"], first=one.get("first", True) is not False, tickets=seen.get("tickets", True) is not False,
+            one["name"], first=flag_of(one.get("first"), one["name"], "first"),
+            tickets=flag_of(seen.get("tickets"), one["name"], "seenBy.tickets"),
             cgroup=seen.get("cgroup") if isinstance(seen.get("cgroup"), str) else None,
             containers=seen.get("containers") if isinstance(seen.get("containers"), str) else None,
             ram_free_bytes=ram_free_of(one),
-            waits_behind_s=float(waits) if isinstance(waits, (int, float)) and not isinstance(waits, bool) and waits >= 0
-            else WAITS_BEHIND_S))
+            waits_behind_s=waits_behind_of(one)))
     return found
 
 
