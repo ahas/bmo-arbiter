@@ -503,19 +503,20 @@ pub fn parse_rules(source: &str, file: &str) -> Result<Rules, RulesError> {
       None => format!("group-{}", at + 1),
       given => reader.text(given, &format!("{place}.name"))?,
     };
+    let owner = format!("node group {name}");
     groups.push(NodeGroup {
       select: reader.selector(one.get("select"), &format!("{place}.select"))?,
       pool: one.get("pool") == Some(&Yaml::Bool(true)),
       reserve_mib: reader.required_number(
         one.get("reserve_mib"),
         &format!("{place}.reserve_mib"),
-        &format!("node group {name}"),
+        &owner,
       )?,
       name,
       dump: reader.dump(one.get("dump"), &format!("{place}.dump"))?,
       ram_max_gib: match one.get("ram_max_gib") {
         None => None,
-        given => Some(reader.number(given, &format!("{place}.ram_max_gib"), 0.0)?),
+        given => Some(reader.required_number(given, &format!("{place}.ram_max_gib"), &owner)?),
       },
       store_gib: match one.get("store_gib") {
         None => None,
@@ -576,7 +577,7 @@ pub fn parse_rules(source: &str, file: &str) -> Result<Rules, RulesError> {
         .enumerate()
         .map(|(k, name)| reader.text(Some(name), &format!("{place}.apart[{k}]")))
         .collect::<Read<Vec<_>>>()?,
-      vram_mib: optional_number(&reader, one, "vram_mib", &place)?,
+      vram_mib: optional_number(&reader, one, "vram_mib", &place, &owner)?,
       load_s: seconds("load_s")?,
       unload_s: seconds("unload_s")?,
       measured_at: one.get("measured_at").map(Yaml::as_words),
@@ -649,10 +650,10 @@ pub fn parse_rules(source: &str, file: &str) -> Result<Rules, RulesError> {
   })
 }
 
-fn optional_number(reader: &Reader, one: &Yaml, key: &str, place: &str) -> Read<Option<Num>> {
+fn optional_number(reader: &Reader, one: &Yaml, key: &str, place: &str, owner: &str) -> Read<Option<Num>> {
   match one.get(key) {
     None => Ok(None),
-    given => reader.number(given, &format!("{place}.{key}"), 0.0).map(Some),
+    given => reader.required_number(given, &format!("{place}.{key}"), owner).map(Some),
   }
 }
 

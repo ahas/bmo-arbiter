@@ -250,3 +250,11 @@ fn an_occupant_or_a_group_without_a_required_key_is_refused_naming_it_and_the_ke
   let fault = refusal("nodes:\n  - name: compute\n    select: { role: model }\n");
   assert!(fault.contains("nodes[0].reserve_mib must be given for node group compute"), "{fault}");
 }
+
+#[test]
+fn a_size_or_a_cap_left_null_is_refused_rather_than_read_as_nought() {
+  let fault = refusal(&UNIT.replace("priority: 40\n", "priority: 40\n    vram_mib:\n"));
+  assert!(fault.contains("units[0].vram_mib must be given for unit voice/x"), "{fault}");
+  let fault = refusal("nodes:\n  - name: g\n    select: {}\n    reserve_mib: 0\n    ram_max_gib:\n");
+  assert!(fault.contains("nodes[0].ram_max_gib must be given for node group g"), "{fault}");
+}

@@ -310,6 +310,24 @@ async fn a_failure_at_install_undoes_the_role_the_occupants_and_the_placement() 
 }
 
 #[tokio::test]
+async fn a_journal_that_does_not_read_is_said_naming_the_file_and_nothing_is_undone() {
+  let dir = tempfile::tempdir().unwrap();
+  standing(dir.path(), &[("voice", &["a"])]);
+  std::fs::write(dir.path().join("services-request.json"), "{not a journal").unwrap();
+  let stand = Arc::new(Stand::with(&[("a", Some("voice")), ("b", None)]));
+  let placer = placer(&stand, dir.path());
+  let said = Arc::new(Mutex::new(Vec::<String>::new()));
+  let kept = said.clone();
+  let say: Say = Arc::new(move |line: String| kept.lock().unwrap().push(line));
+
+  placer.recover(&say).await;
+
+  let said = said.lock().unwrap().join("\n");
+  assert!(said.contains("services-request.json"), "{said}");
+  assert!(stand.asked().is_empty(), "{:?}", stand.asked());
+}
+
+#[tokio::test]
 async fn a_master_restarted_mid_request_undoes_it_from_the_journal() {
   let dir = tempfile::tempdir().unwrap();
   standing(dir.path(), &[("router", &["a", "b"])]);

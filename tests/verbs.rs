@@ -94,6 +94,23 @@ fn a_slave_says_whether_its_machine_is_a_desktop() {
 }
 
 #[test]
+fn a_check_names_a_node_no_group_chooses_and_leaves_it_out_of_the_widest() {
+  let rules = parse_rules(RULES, RULES_FILE).unwrap();
+  let outside = NodeFacts {
+    name: "node-x".into(),
+    role: Some("other".into()),
+    desktop: false,
+  };
+  let pooled = NodeFacts {
+    name: "node-b".into(),
+    role: Some("model".into()),
+    desktop: false,
+  };
+  let faults = misfits(&rules, &[(outside, 20000.0), (pooled, 12282.0)]);
+  assert_eq!(faults, ["no declaration gives node-x its reserve_mib"]);
+}
+
+#[test]
 fn a_binary_in_a_release_reads_the_deploy_link_and_any_other_reads_its_own_tree() {
   let top = tempfile::tempdir().unwrap();
   let releases = top.path().join("deploy-releases");

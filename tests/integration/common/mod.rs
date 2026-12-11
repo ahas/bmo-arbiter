@@ -265,6 +265,14 @@ impl World {
     world
   }
 
+  /// The rules with a group that chooses every node the first does not, so a card of any role is judged.
+  pub fn with_every_node_grouped(self) -> World {
+    let rules =
+      RULES.replacen("units:", "  - name: other-nodes\n    select: {}\n    reserve_mib: 0\nunits:", 1);
+    std::fs::write(self.root().join("data/placements/card-rules.yaml"), rules).unwrap();
+    self
+  }
+
   /// A service declared in the scratch tree's git index, its adapter the stand-in, standing on the nodes
   /// given as its own placement says.
   pub fn with_service(self, declaration: &str, placed: &[&str]) -> World {

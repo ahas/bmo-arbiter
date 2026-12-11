@@ -696,6 +696,7 @@ carried.
   | `rules-read` | the rules file was read again |
   | `rules-absent` | no rules file stands, so the default places the units |
   | `rules-unreadable` | the rules file does not read, so the rules read before stand |
+  | `reserve-undeclared` | no group of the rules chooses a node a service that yields by its process stands on, so what its card keeps back is not given and the service is left as it stands; the text names the node |
   | `placements-unreadable` | `placements/services.json` exists and does not read, so the round that needs it waits; the text carries the file and why |
   | `description-unreadable` | a unit description in the store does not read |
   | `ticket-held` | a ticket is held; the text carries its reason |

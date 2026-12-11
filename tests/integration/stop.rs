@@ -139,6 +139,7 @@ async fn a_call_still_in_hand_when_the_drain_runs_out_is_cut_and_the_master_ends
 async fn a_stopped_master_answers_the_calls_it_holds_ends_its_streams_and_its_callers_ask_the_next_one_again()
  {
   let mut world = World::new(json!({ "a": "demo" }), &[("a", slave(json!({})))])
+    .with_every_node_grouped()
     .with_service(DEMANDED, &["a"])
     .start();
   world

@@ -382,6 +382,7 @@ async fn a_master_with_a_token_answers_every_route_only_to_a_caller_holding_it()
 async fn a_demand_is_granted_waits_in_line_while_its_card_is_in_use_and_is_given_back_by_its_caller() {
   let demo = "service = \"demo\"\ncard_mib = 6000\npriority = 40\nspread = \"many\"\nalone = true\nyield_by = \"process\"\nadapter = [\"bun\", \"adapter.ts\"]\n";
   let world = World::new(json!({ "a": "demo" }), &[("a", slave(json!({})))])
+    .with_every_node_grouped()
     .with_service(demo, &["a"])
     .start();
   world

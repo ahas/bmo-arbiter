@@ -236,17 +236,21 @@ pub fn check_lines(rules: &Rules, nodes: &[NodeFacts]) -> Vec<String> {
 
 /// Each unit whose measured size is more than any card it may stand on holds once its group's reserve is
 /// kept back, said as a fault; the cards are the nodes whose slave gave one, and a unit none of them may
-/// hold is not judged.
+/// hold is not judged. A node no group chooses is a fault of its own and holds no unit's room.
 pub fn misfits(rules: &Rules, cards: &[(NodeFacts, f64)]) -> Vec<String> {
-  let mut faults = Vec::new();
+  let mut faults: Vec<String> = cards
+    .iter()
+    .filter(|(node, _)| rules.group_of(node).is_none())
+    .map(|(node, _)| format!("no declaration gives {} its reserve_mib", node.name))
+    .collect();
   for spec in &rules.units {
     let Some(vram) = spec.vram_mib else { continue };
     let widest = cards
       .iter()
       .filter(|(node, _)| selects(spec.place.as_ref(), node))
-      .map(|(node, total)| {
-        let reserve = rules.group_of(node).map_or(0.0, |group| group.reserve_mib.0);
-        (node.name.as_str(), total - reserve)
+      .filter_map(|(node, total)| {
+        let group = rules.group_of(node)?;
+        Some((node.name.as_str(), total - group.reserve_mib.0))
       })
       .max_by(|a, b| a.1.total_cmp(&b.1));
     if let Some((node, room)) = widest

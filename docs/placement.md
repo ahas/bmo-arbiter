@@ -773,7 +773,7 @@ sequenceDiagram
       the rules read before stand (`docs/api.md`, 「The rules file」). A unit no entry declares is held, its
       reason `no declaration gives <unit> its priority`; an occupant on a card whose priority or move times no
       entry gives is not unloaded, and the same reason names it. A node no `nodes` entry chooses is held as
-      `no declaration gives <node> its reserve_mib`, so an entry that chooses every other node says it.
+      `no declaration gives <node> its reserve_mib`, so an entry that chooses every other node says it. `check` says such a node as a fault, and a service that yields by its process stands as it is on one, and a demand's card on one is not judged.
     - **A `resident` or `on-demand` unit that stands on the card is idle when its holder's turn is not in
       use or gives way to the request; it then makes room for a waiting ticket of its own class as well as
       any other.** A `fill` unit is placed in what is left and gives way only by the default below. This is

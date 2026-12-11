@@ -968,6 +968,48 @@ async fn an_occupant_that_yields_by_its_process_stays_for_a_later_tier_and_a_req
   assert_eq!(*stand.adapted.lock().unwrap(), ["translator stop a"]);
 }
 
+#[tokio::test]
+async fn a_process_yield_is_left_alone_on_a_node_no_group_chooses_and_the_node_is_named_once() {
+  let (mut master, stand) =
+    master(slave(1500.0, store_resident(), None, json!([waiting(1, "voice", None)])));
+  *stand.declared.lock().unwrap() =
+    vec![declared("translator", 1.0, YieldBy::Process), declared("voice", 1.0, YieldBy::Turn)];
+  placed(&stand, &[("translator", &["a"]), ("voice", &["a"])]);
+  stand.roles.lock().unwrap().insert("a".into(), "other".into());
+  master.discover().await;
+  rounds(&mut master, 3).await;
+
+  assert!(stand.adapted.lock().unwrap().is_empty());
+  let said: Vec<String> = master
+    .state()
+    .events
+    .into_iter()
+    .filter(|event| event.code == "reserve-undeclared")
+    .map(|event| event.text)
+    .collect();
+  assert_eq!(said.len(), 1, "{said:?}");
+  assert!(said[0].contains("no declaration gives a its reserve_mib"), "{said:?}");
+}
+
+#[tokio::test]
+async fn a_demand_is_not_judged_on_a_node_no_group_chooses_and_says_which() {
+  let (mut master, stand) = master_of(slave(9000.0, store_resident(), None, json!([])), &["a"], None);
+  *stand.declared.lock().unwrap() = vec![declared("painter", 2.0, YieldBy::Process)];
+  placed(&stand, &[("painter", &["a"])]);
+  stand.roles.lock().unwrap().insert("a".into(), "other".into());
+  let demands = Arc::new(Demands::default());
+  master.attach_demands(demands.clone());
+  master.discover().await;
+  rounds(&mut master, 2).await;
+  let draw = ask(&demands, "painter", None, None);
+  rounds(&mut master, 2).await;
+
+  let waiting = demand(&demands, draw);
+  assert!(waiting.cards.is_empty());
+  let reason = waiting.reason.expect("it waits").text;
+  assert!(reason.contains("no declaration gives a its reserve_mib"), "{reason}");
+}
+
 /// A master over the nodes given, with the services declared and placed as given, the instances standing
 /// that `running` names, and the demands its rounds grant.
 async fn demanding(

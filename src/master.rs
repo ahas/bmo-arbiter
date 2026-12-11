@@ -245,6 +245,8 @@ enum Opening {
   Starting,
   /// Held by a claim or a ticket of a lower tier, named.
   Held(String),
+  /// Not judged: no declaration gives the node its reserve, said.
+  Undeclared(String),
   /// Open, but a card the service does not use while it uses as many as its ceiling lets it.
   Ceiling,
   /// Open, but a card the demand's pool does not use while it uses as many as its limit lets it.
@@ -1247,17 +1249,20 @@ impl Master {
   /// fit share a card」): the card's free memory as last read, less its group's reserve, its own processes'
   /// memory counted free, and less the declared memory of every other service standing there whose process
   /// that reading does not show yet, holds what it declares. A card with no free memory read fits nothing.
-  fn fits(&self, rules: &Rules, declaration: &Declaration, node: &str) -> bool {
-    let Some(view) = self.nodes.get(node) else { return false };
-    let Some(card) = view.cards.first() else { return false };
-    let Some(free) = card.free_mib else { return false };
+  fn fits(&self, rules: &Rules, declaration: &Declaration, node: &str) -> Result<bool, String> {
+    let Some(view) = self.nodes.get(node) else { return Ok(false) };
+    let Some(card) = view.cards.first() else { return Ok(false) };
+    let Some(free) = card.free_mib else { return Ok(false) };
     let service = declaration.service.as_str();
     let facts = NodeFacts {
       name: node.to_owned(),
       role: view.role.clone(),
       desktop: view.desktop,
     };
-    let reserve = rules.group_of(&facts).map_or(0.0, |group| group.reserve_mib.0);
+    let Some(group) = rules.group_of(&facts) else {
+      return Err(format!("no declaration gives {node} its reserve_mib"));
+    };
+    let reserve = group.reserve_mib.0;
     let processes = card.processes.as_deref().unwrap_or_default();
     let shown = |name: &str| processes.iter().any(|one| one.service_name.as_deref() == Some(name));
     let own: f64 = processes
@@ -1273,7 +1278,7 @@ impl Master {
       .filter_map(|(other, _)| self.declaration(other))
       .map(|other| other.card_mib as f64)
       .sum();
-    free.0 + own - reserve - unshown >= declaration.card_mib as f64
+    Ok(free.0 + own - reserve - unshown >= declaration.card_mib as f64)
   }
 
   /// What a card of the service's placement is to a demand of it, `seated` being the services each node's
@@ -1341,8 +1346,10 @@ impl Master {
     if declaration.yield_by != YieldBy::Process {
       return Opening::Closed;
     }
-    if self.fits(rules, declaration, node) {
-      return Opening::Bring(Vec::new());
+    match self.fits(rules, declaration, node) {
+      Ok(true) => return Opening::Bring(Vec::new()),
+      Ok(false) => {}
+      Err(why) => return Opening::Undeclared(why),
     }
     if let Some(using) = using {
       return Opening::InUse(using.join(", "));
@@ -1432,6 +1439,7 @@ impl Master {
       Opening::InUse(_)
       | Opening::Starting
       | Opening::Held(_)
+      | Opening::Undeclared(_)
       | Opening::Ceiling
       | Opening::Pool
       | Opening::Closed => Seat::Waiting,
@@ -1991,7 +1999,10 @@ impl Master {
             && !seats
               .iter()
               .any(|seat| seat.node() == Some(node.as_str()) && !matches!(seat, Seat::Taken { .. }))
-            && !matches!(opening, Opening::Ceiling | Opening::Pool | Opening::Closed)
+            && !matches!(
+              opening,
+              Opening::Ceiling | Opening::Pool | Opening::Closed | Opening::Undeclared(_)
+            )
         })
         .map(|(node, _)| node.clone())
         .collect();
@@ -2109,6 +2120,10 @@ impl Master {
       Opening::Held(who) => Some(who),
       _ => None,
     });
+    let undeclared = named(|opening| match opening {
+      Opening::Undeclared(why) => Some(why),
+      _ => None,
+    });
     let starting = openings
       .iter()
       .find(|(_, opening)| matches!(opening, Opening::Starting))
@@ -2149,6 +2164,11 @@ impl Master {
         code: DemandWait::Held,
         text: format!("every card {service} may have is held by a lower tier: {}", held_by.join(", ")),
       }
+    } else if !undeclared.is_empty() {
+      DemandReason {
+        code: DemandWait::InUse,
+        text: format!("no card {service} may have is judged: {}", undeclared.join("; ")),
+      }
     } else {
       DemandReason {
         code: DemandWait::InUse,
@@ -2173,6 +2193,7 @@ impl Master {
     };
     let mut down: Vec<(Declaration, String, Stop)> = Vec::new();
     let mut up: Vec<(Declaration, String)> = Vec::new();
+    let mut undeclared: Vec<(String, String, String)> = Vec::new();
     for declaration in self.declared.iter().filter(|one| one.yield_by == YieldBy::Process) {
       let service = declaration.service.as_str();
       let tier = rules.tier_of(service);
@@ -2193,7 +2214,15 @@ impl Master {
           role: view.role.clone(),
           desktop: view.desktop,
         };
-        let reserve = rules.group_of(&facts).map_or(0.0, |group| group.reserve_mib.0);
+        let Some(group) = rules.group_of(&facts) else {
+          undeclared.push((
+            service.to_owned(),
+            node.clone(),
+            format!("no declaration gives {node} its reserve_mib"),
+          ));
+          continue;
+        };
+        let reserve = group.reserve_mib.0;
         let room = card.free_mib.map_or(0.0, |free| free.0) - reserve;
         // How it goes down for another occupant that wants the card: a hand-over to one of its own tier that
         // yields by its process as well, a yield to be brought back from to any other. One of its own tier
@@ -2251,6 +2280,16 @@ impl Master {
           (None, Some(StopKind::Yield)) => up.push((declaration.clone(), node.clone())),
           _ => {}
         }
+      }
+    }
+    self.yields_failed.retain(|key, _| {
+      key.2 != "reserve" || undeclared.iter().any(|(service, node, _)| *service == key.0 && *node == key.1)
+    });
+    for (service, node, why) in undeclared {
+      let key = (service, node.clone(), "reserve");
+      if self.yields_failed.get(&key) != Some(&why) {
+        self.say(Some(&node), "reserve-undeclared", format!("{} is left as it stands: {why}", key.0));
+        self.yields_failed.insert(key, why);
       }
     }
     // a stop kept for a service no longer declared to yield by its process, or no longer placed there, is

@@ -702,8 +702,17 @@ impl Placer {
     Ok(())
   }
 
-  fn journal(&self) -> Option<Journal> {
-    serde_json::from_str(&std::fs::read_to_string(&self.journal_file).ok()?).ok()
+  /// The journal of a request under way: none where there is no file, the fault naming the file where it does
+  /// not read.
+  fn journal(&self) -> Result<Option<Journal>, String> {
+    let text = match std::fs::read_to_string(&self.journal_file) {
+      Ok(text) => text,
+      Err(fault) if fault.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+      Err(fault) => return Err(format!("{}: {fault}", self.journal_file.display())),
+    };
+    serde_json::from_str(&text)
+      .map(Some)
+      .map_err(|fault| format!("{}: {fault}", self.journal_file.display()))
   }
 
   fn save_journal(&self, journal: &Journal) -> Result<(), String> {
@@ -875,7 +884,11 @@ impl Placer {
 
   /// A request a master stopped in the middle of, undone from its journal.
   pub async fn recover(&self, say: &Say) {
-    let Some(journal) = self.journal() else { return };
+    let journal = match self.journal() {
+      Ok(Some(journal)) => journal,
+      Ok(None) => return,
+      Err(why) => return say(format!("the journal of a request left unfinished does not read: {why}")),
+    };
     if let Err(why) = self.read_declarations() {
       say(why);
     }
