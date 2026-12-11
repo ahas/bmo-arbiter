@@ -36,6 +36,8 @@ fn model(node: &str, free: f64, units: &[(&str, f64)]) -> PictureNode {
   }
 }
 
+const EVERY_NODE: &str = "nodes:\n  - name: every\n    select: {}\n    reserve_mib: 0\n";
+
 fn asked(unit: &str) -> Request {
   Request {
     unit: unit.into(),
@@ -87,7 +89,7 @@ fn the_cheapest_set_that_makes_room_goes_on_the_card_where_it_costs_least_and_co
 #[test]
 fn with_no_rule_only_a_fill_unit_of_lower_priority_goes() {
   let rules = parse_rules(
-    "nodes:\n  - name: desk\n    select: { desktop: true }\n    reserve_mib: 1000\nunits:\n  - unit: \"voice/small\"\n    vram_mib: 1500\n  - unit: \"voice/big\"\n    kind: fill\n    priority: 70\n",
+    "nodes:\n  - name: desk\n    select: { desktop: true }\n    reserve_mib: 1000\nunits:\n  - unit: \"voice/small\"\n    priority: 50\n    hold: { max_wait_s: 300 }\n    load_s: 1\n    unload_s: 1\n    vram_mib: 1500\n  - unit: \"voice/big\"\n    kind: fill\n    priority: 70\n    hold: { max_wait_s: 300 }\n    load_s: 1\n    unload_s: 1\n",
     RULES_FILE,
   )
   .unwrap();
@@ -97,8 +99,8 @@ fn with_no_rule_only_a_fill_unit_of_lower_priority_goes() {
     vram_mib: vram,
     state: UnitState::Resident,
     evictable: true,
-    load_s: None,
-    unload_s: None,
+    load_s: Some(1.0),
+    unload_s: Some(1.0),
   };
   let desk = PictureNode {
     facts: NodeFacts {
@@ -120,7 +122,7 @@ fn with_no_rule_only_a_fill_unit_of_lower_priority_goes() {
 #[test]
 fn a_waiting_ticket_of_its_own_class_makes_an_idle_resident_give_way() {
   let rules = parse_rules(
-    "units:\n  - unit: \"model/*\"\n    kind: resident\n    priority: 50\n    load_s: 1\n    unload_s: 1\n",
+    &format!("{EVERY_NODE}units:\n  - unit: \"model/*\"\n    kind: resident\n    priority: 50\n    hold: {{ max_wait_s: 300 }}\n    load_s: 1\n    unload_s: 1\n"),
     RULES_FILE,
   )
   .unwrap();
@@ -162,9 +164,11 @@ fn a_lone_unit_is_not_moved_while_nothing_asks_for_the_card() {
 
 #[test]
 fn a_unit_no_owner_can_unload_is_named_in_the_hold_rather_than_waited_on_silently() {
-  let rules =
-    parse_rules("units:\n  - unit: \"model/*\"\n    kind: resident\n    priority: 50\n", RULES_FILE)
-      .unwrap();
+  let rules = parse_rules(
+    &format!("{EVERY_NODE}units:\n  - unit: \"model/*\"\n    kind: resident\n    priority: 50\n    hold: {{ max_wait_s: 300 }}\n    load_s: 1\n    unload_s: 1\n"),
+    RULES_FILE,
+  )
+  .unwrap();
   let mut node = model("a", 100.0, &[("weights", 5000.0)]);
   node.units[0].evictable = false;
   let Decision::Hold { reason, .. } = rules.plan(
@@ -195,4 +199,48 @@ fn a_request_that_cannot_be_placed_is_held_and_a_node_a_claim_stands_on_is_never
     rules.plan(&[model("a", 9000.0, &[])], &asked("voice/unknown")),
     Decision::Hold { .. }
   ));
+}
+
+#[test]
+fn a_unit_no_declaration_gives_a_priority_is_held_by_name_even_where_the_request_gives_its_memory() {
+  let decision = rules().plan(
+    &[model("a", 9000.0, &[])],
+    &Request {
+      unit: "voice/undeclared".into(),
+      vram_mib: Some(1000.0),
+      ..Request::default()
+    },
+  );
+  let Decision::Hold { reason, .. } = decision else { panic!("placed: {decision:?}") };
+  assert_eq!(reason, "no declaration gives voice/undeclared its priority");
+}
+
+#[test]
+fn a_node_no_group_chooses_is_held_naming_it_and_its_reserve() {
+  let desk_only = parse_rules(
+    "nodes:\n  - name: desk\n    select: { desktop: true }\n    reserve_mib: 0\nunits:\n  - unit: \"voice/small\"\n    priority: 60\n    hold: { max_wait_s: 300 }\n    load_s: 1\n    unload_s: 1\n    vram_mib: 1500\n",
+    RULES_FILE,
+  )
+  .unwrap();
+  let decision = desk_only.plan(&[model("a", 9000.0, &[])], &asked("voice/small"));
+  let Decision::Hold { reason, .. } = decision else { panic!("placed: {decision:?}") };
+  assert!(reason.contains("no declaration gives a its reserve_mib"), "{reason}");
+}
+
+#[test]
+fn an_occupant_whose_move_no_declaration_gives_is_not_unloaded_and_the_hold_names_it() {
+  let rules = rules();
+  let mut node = model("a", 100.0, &[]);
+  node.units.push(PictureUnit {
+    name: "ghost/room@a".into(),
+    service: "ghost".into(),
+    vram_mib: 5000.0,
+    state: UnitState::Resident,
+    evictable: true,
+    load_s: None,
+    unload_s: None,
+  });
+  let decision = rules.plan(&[node], &asked("voice/small"));
+  let Decision::Hold { reason, .. } = decision else { panic!("placed: {decision:?}") };
+  assert!(reason.contains("no declaration gives ghost/room@a its unload_s"), "{reason}");
 }

@@ -328,6 +328,8 @@ pub struct Master {
   // The demands the routes and the rounds share, and the book's version the picture last took in.
   demands: Option<Arc<Demands>>,
   demands_seen: u64,
+  // Why the placements did not read, said once.
+  placements_fault: Option<String>,
   // Where each service stands now, by service and node, as its adapter's health last said; and what moved
   // since a health read of it began, which that read's answer leaves alone.
   instances: BTreeMap<(String, String), Instance>,
@@ -432,6 +434,7 @@ impl Master {
       yields_failed: HashMap::new(),
       demands: None,
       demands_seen: 0,
+      placements_fault: None,
       instances: BTreeMap::new(),
       touched: HashSet::new(),
       runs: HashSet::new(),
@@ -473,13 +476,32 @@ impl Master {
     }
   }
 
-  fn yields_file(&self) -> PathBuf {
-    self.rules_file.parent().unwrap_or(Path::new(".")).join(PROCESS_YIELDS)
+  /// The folder the master keeps its own files in, beside the rules file; the fault names the rules file where
+  /// it stands in none.
+  fn folder(&self) -> Result<&Path, String> {
+    self.rules_file.parent().ok_or_else(|| {
+      format!(
+        "{}: the rules file stands in no folder, so the master has nowhere to keep its files",
+        self.rules_file.display()
+      )
+    })
+  }
+
+  fn yields_file(&self) -> Result<PathBuf, String> {
+    Ok(self.folder()?.join(PROCESS_YIELDS))
   }
 
   /// The occupants a master before this one stopped, read back at its start so it brings them back.
   pub fn read_yields(&mut self) {
-    let Ok(text) = std::fs::read_to_string(self.yields_file()) else { return };
+    let file = match self.yields_file() {
+      Ok(file) => file,
+      Err(fault) => return self.world.log(&format!("master: {fault}")),
+    };
+    let text = match std::fs::read_to_string(&file) {
+      Ok(text) => text,
+      Err(fault) if fault.kind() == std::io::ErrorKind::NotFound => return,
+      Err(fault) => return self.world.log(&format!("master: {}: {fault}", file.display())),
+    };
     match serde_json::from_str::<ProcessYields>(&text) {
       Ok(read) => {
         self.stopped = read
@@ -512,19 +534,28 @@ impl Master {
         .collect(),
     };
     let text = serde_json::to_string_pretty(&kept).expect("process yields serialize");
-    if let Err(fault) = write_whole(&self.yields_file(), &text) {
+    let written = self.yields_file().and_then(|file| write_whole(&file, &text));
+    if let Err(fault) = written {
       self.world.log(&format!("master: {PROCESS_YIELDS} was not written: {fault}"));
     }
   }
 
-  fn work_cards_file(&self) -> PathBuf {
-    self.rules_file.parent().unwrap_or(Path::new(".")).join(WORK_CARDS)
+  fn work_cards_file(&self) -> Result<PathBuf, String> {
+    Ok(self.folder()?.join(WORK_CARDS))
   }
 
   /// The card each work key was last granted on, as a master before this one kept it, read back at its start
   /// so work still goes back to the card holding its state.
   pub fn read_work_cards(&mut self) {
-    let Ok(text) = std::fs::read_to_string(self.work_cards_file()) else { return };
+    let file = match self.work_cards_file() {
+      Ok(file) => file,
+      Err(fault) => return self.world.log(&format!("master: {fault}")),
+    };
+    let text = match std::fs::read_to_string(&file) {
+      Ok(text) => text,
+      Err(fault) if fault.kind() == std::io::ErrorKind::NotFound => return,
+      Err(fault) => return self.world.log(&format!("master: {}: {fault}", file.display())),
+    };
     match serde_json::from_str::<WorkCards>(&text) {
       Ok(read) => {
         let kept = read.cards.len().saturating_sub(WORK_CARDS_KEPT);
@@ -550,7 +581,8 @@ impl Master {
         .collect(),
     };
     let text = serde_json::to_string(&kept).expect("work cards serialize");
-    if let Err(fault) = write_whole(&self.work_cards_file(), &text) {
+    let written = self.work_cards_file().and_then(|file| write_whole(&file, &text));
+    if let Err(fault) = written {
       self.world.log(&format!("master: {WORK_CARDS} was not written: {fault}"));
     }
   }
@@ -626,14 +658,27 @@ impl Master {
   }
 
   /// The master's store of the units' descriptions, beside the rules file.
-  pub fn descriptions_folder(&self) -> PathBuf {
-    self.rules_file.parent().unwrap_or(Path::new(".")).join(DESCRIPTIONS_FOLDER)
+  pub fn descriptions_folder(&self) -> Result<PathBuf, String> {
+    Ok(self.folder()?.join(DESCRIPTIONS_FOLDER))
   }
 
   /// What the services say of their units read again where a file of theirs changed; a file that cannot
   /// be taken is said once and leaves the rest as read.
   pub fn read_descriptions_if_changed(&mut self) {
-    let folder = self.descriptions_folder();
+    let folder = match self.descriptions_folder() {
+      Ok(folder) => folder,
+      Err(fault) => {
+        if self.details_mark.as_deref() != Some(fault.as_str()) {
+          self.details_mark = Some(fault.clone());
+          self.say(
+            None,
+            "description-unreadable",
+            format!("the unit descriptions cannot be read: {fault}"),
+          );
+        }
+        return;
+      }
+    };
     let mark = descriptions_mark(&folder);
     if self.details_mark.as_deref() == Some(mark.as_str()) {
       return;
@@ -1042,13 +1087,30 @@ impl Master {
   }
 
   /// Each service's nodes as the master's placement keeps them.
-  fn placements(&self) -> Placements {
-    self
-      .rules_file
-      .parent()
-      .and_then(|folder| std::fs::read_to_string(folder.join("services.json")).ok())
-      .and_then(|text| serde_json::from_str(&text).ok())
-      .unwrap_or_default()
+  fn placements(&self) -> Result<Placements, String> {
+    let file = self.folder()?.join("services.json");
+    match std::fs::read_to_string(&file) {
+      Ok(text) => serde_json::from_str(&text).map_err(|fault| format!("{}: {fault}", file.display())),
+      Err(fault) if fault.kind() == std::io::ErrorKind::NotFound => Ok(Placements::default()),
+      Err(fault) => Err(format!("{}: {fault}", file.display())),
+    }
+  }
+
+  /// The placements, or none after saying once why they cannot be read.
+  fn placements_said(&mut self) -> Option<Placements> {
+    match self.placements() {
+      Ok(placements) => {
+        self.placements_fault = None;
+        Some(placements)
+      }
+      Err(fault) => {
+        if self.placements_fault.as_ref() != Some(&fault) {
+          self.say(None, "placements-unreadable", format!("the placements do not read: {fault}"));
+          self.placements_fault = Some(fault);
+        }
+        None
+      }
+    }
   }
 
   fn declaration(&self, service: &str) -> Option<&Declaration> {
@@ -1135,7 +1197,9 @@ impl Master {
 
   /// The demands the routes ask and the rounds grant (docs/placement.md, 「Demands」).
   pub fn attach_demands(&mut self, demands: Arc<Demands>) {
-    demands.book.lock().unwrap().placed = self.placements().services;
+    if let Some(placements) = self.placements_said() {
+      demands.book.lock().unwrap().placed = placements.services;
+    }
     self.demands = Some(demands);
   }
 
@@ -1702,7 +1766,7 @@ impl Master {
   /// none where the service is being brought up, started or stopped there; each answer is taken by the
   /// round after it comes.
   fn sweep_health(&mut self) {
-    let placements = self.placements();
+    let Some(placements) = self.placements_said() else { return };
     let mut asks: Vec<(Declaration, String, Vec<String>)> = Vec::new();
     for one in self.declared.iter().filter(|one| one.adapter.is_some()) {
       let placed = placements.nodes_of(&one.service).to_vec();
@@ -1727,7 +1791,7 @@ impl Master {
   fn serve_demands(&mut self) {
     let Some(demands) = self.demands.clone() else { return };
     let rules = self.rules_now();
-    let placements = self.placements();
+    let Some(placements) = self.placements_said() else { return };
     let brought = self.collect_brought();
     let mut book = demands.book.lock().unwrap();
     book.placed = placements.services.clone();
@@ -2100,7 +2164,7 @@ impl Master {
   /// beside the rounds, none of a service on a node while one of it runs there.
   fn yield_processes(&mut self) {
     let rules = self.rules_now();
-    let placements = self.placements();
+    let Some(placements) = self.placements_said() else { return };
     let yields_by_process = |service: &str| {
       self
         .declared
@@ -2614,7 +2678,6 @@ fn cluster_card(
   kind_of: &dyn Fn(&str) -> Option<bmo_arbiter_client::cluster::UnitKind>,
   details: &BTreeMap<String, UnitDetail>,
 ) -> ClusterCard {
-  let ticket_id = |ticket: &str| ticket.parse::<i64>().unwrap_or_default();
   ClusterCard {
     index: card.index,
     name: card.name.clone(),
@@ -2643,7 +2706,7 @@ fn cluster_card(
       .collect(),
     turn: card.turn.as_ref().map(|turn| CardTurn {
       service_name: turn.service.clone(),
-      ticket_id: ticket_id(&turn.ticket),
+      ticket_id: turn.id,
       waited_ms: turn.waited_ms,
       in_use: turn.in_use,
     }),
@@ -2651,7 +2714,7 @@ fn cluster_card(
       .queue
       .iter()
       .map(|ticket| QueuedTicket {
-        ticket_id: ticket_id(&ticket.ticket),
+        ticket_id: ticket.id,
         service_name: ticket.service.clone(),
         position: ticket.position,
         waited_ms: ticket.waited_ms,

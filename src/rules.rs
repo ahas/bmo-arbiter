@@ -17,14 +17,9 @@ use crate::yaml::{self, Yaml};
 
 pub const RULES_FILE: &str = "card-rules.yaml";
 
-// The default rank of a unit the rules give none.
-pub const DEFAULT_PRIORITY: f64 = 50.0;
-
 /// The tier of an occupant neither the rules nor its declaration give one (docs/placement.md, 「Tiers」).
 pub const DEFAULT_TIER: f64 = 2.0;
 
-/// The tier of a claimant whose entry gives none: it takes the card outright.
-pub const CLAIMANT_TIER: f64 = 0.0;
 /// The most seconds a claimant's ticket waits behind the master's demands that came before it, where its
 /// entry says none (docs/node-arbiter.md, 「Claimants」).
 pub const WAITS_BEHIND_S: f64 = 600.0;
@@ -190,9 +185,9 @@ pub struct UnitSpec {
   pub apart: Vec<String>,
   #[serde(rename = "vramMiB")]
   pub vram_mib: Option<Num>,
-  /// Measured times, or none where moving it is counted by its size.
-  pub load_s: Option<Num>,
-  pub unload_s: Option<Num>,
+  /// What moving it costs where its slave has measured none.
+  pub load_s: Num,
+  pub unload_s: Num,
   pub measured_at: Option<String>,
   /// Where it goes when unloaded, over its node group's.
   pub dump: Option<Dump>,
@@ -304,6 +299,21 @@ impl Reader<'_> {
     }
   }
 
+  /// A value the rules must give: where it is missing the fault names the place and whose it is, since no
+  /// value stands in for it.
+  fn given<'v>(&self, value: Option<&'v Yaml>, place: &str, owner: &str) -> Read<&'v Yaml> {
+    match value {
+      None | Some(Yaml::Null) => {
+        self.fail(format!("{place} must be given for {owner}; no value stands in for it"))
+      }
+      Some(one) => Ok(one),
+    }
+  }
+
+  fn required_number(&self, value: Option<&Yaml>, place: &str, owner: &str) -> Read<Num> {
+    self.number(Some(self.given(value, place, owner)?), place, 0.0)
+  }
+
   fn text(&self, value: Option<&Yaml>, place: &str) -> Read<String> {
     match value {
       Some(Yaml::Text(one)) if !one.trim().is_empty() => Ok(one.trim().to_owned()),
@@ -320,11 +330,10 @@ impl Reader<'_> {
     }
   }
 
-  fn flag(&self, value: Option<&Yaml>, place: &str, fallback: bool) -> Read<bool> {
-    match value {
-      None | Some(Yaml::Null) => Ok(fallback),
-      Some(Yaml::Bool(one)) => Ok(*one),
-      Some(_) => self.fail(format!("{place} must be true or false")),
+  fn required_flag(&self, value: Option<&Yaml>, place: &str, owner: &str) -> Read<bool> {
+    match self.given(value, place, owner)? {
+      Yaml::Bool(one) => Ok(*one),
+      _ => self.fail(format!("{place} must be true or false")),
     }
   }
 
@@ -336,7 +345,8 @@ impl Reader<'_> {
         "{place}.name must be a word an occupants file holds (lower-case letters, digits and -)"
       ));
     }
-    let claims = self.flag(value.get("claims"), &format!("{place}.claims"), false)?;
+    let owner = format!("occupant {name}");
+    let claims = self.required_flag(value.get("claims"), &format!("{place}.claims"), &owner)?;
     if !claims {
       if let Some((key, _)) =
         keys.iter().find(|(key, _)| !["name", "tier", "claims"].contains(&key.as_str()))
@@ -350,7 +360,7 @@ impl Reader<'_> {
     }
     let empty = Yaml::Map(Vec::new());
     let seen = match value.get("seen_by") {
-      None => &empty,
+      None | Some(Yaml::Null) => &empty,
       Some(given) => {
         self.object(given, &format!("{place}.seen_by"))?;
         given
@@ -373,14 +383,14 @@ impl Reader<'_> {
     Ok(OccupantEntry::Claimant(Claimant {
       name,
       claims: true,
-      first: self.flag(value.get("first"), &format!("{place}.first"), true)?,
+      first: self.required_flag(value.get("first"), &format!("{place}.first"), &owner)?,
       seen_by: SeenBy {
-        tickets: self.flag(seen.get("tickets"), &format!("{place}.seen_by.tickets"), true)?,
+        tickets: self.required_flag(seen.get("tickets"), &format!("{place}.seen_by.tickets"), &owner)?,
         cgroup: optional_text("cgroup")?,
         containers: optional_text("containers")?,
       },
       ram_free,
-      tier: self.number(value.get("tier"), &format!("{place}.tier"), CLAIMANT_TIER)?,
+      tier: self.required_number(value.get("tier"), &format!("{place}.tier"), &owner)?,
       waits_behind_s: self.number(
         value.get("waits_behind_s"),
         &format!("{place}.waits_behind_s"),
@@ -489,14 +499,19 @@ pub fn parse_rules(source: &str, file: &str) -> Result<Rules, RulesError> {
   for (at, one) in reader.list(read.get("nodes"), "nodes")?.iter().enumerate() {
     let place = format!("nodes[{at}]");
     reader.object(one, &place)?;
+    let name = match one.get("name") {
+      None => format!("group-{}", at + 1),
+      given => reader.text(given, &format!("{place}.name"))?,
+    };
     groups.push(NodeGroup {
-      name: match one.get("name") {
-        None => format!("group-{}", at + 1),
-        given => reader.text(given, &format!("{place}.name"))?,
-      },
       select: reader.selector(one.get("select"), &format!("{place}.select"))?,
       pool: one.get("pool") == Some(&Yaml::Bool(true)),
-      reserve_mib: reader.number(one.get("reserve_mib"), &format!("{place}.reserve_mib"), 0.0)?,
+      reserve_mib: reader.required_number(
+        one.get("reserve_mib"),
+        &format!("{place}.reserve_mib"),
+        &format!("node group {name}"),
+      )?,
+      name,
       dump: reader.dump(one.get("dump"), &format!("{place}.dump"))?,
       ram_max_gib: match one.get("ram_max_gib") {
         None => None,
@@ -529,6 +544,8 @@ pub fn parse_rules(source: &str, file: &str) -> Result<Rules, RulesError> {
       }
     };
     let unit = reader.text(one.get("unit"), &format!("{place}.unit"))?;
+    let owner = format!("unit {unit}");
+    let seconds = |key: &str| reader.required_number(one.get(key), &format!("{place}.{key}"), &owner);
     units.push(UnitSpec {
       service: match one.get("service") {
         None => unit.split('/').next().unwrap_or_default().to_owned(),
@@ -540,10 +557,14 @@ pub fn parse_rules(source: &str, file: &str) -> Result<Rules, RulesError> {
         given => Some(reader.selector(given, &format!("{place}.where"))?),
       },
       kind,
-      priority: reader.number(one.get("priority"), &format!("{place}.priority"), DEFAULT_PRIORITY)?,
+      priority: seconds("priority")?,
       hold: Hold {
         allowed: hold.get("allowed") != Some(&Yaml::Bool(false)),
-        max_wait_s: reader.number(hold.get("max_wait_s"), &format!("{place}.hold.max_wait_s"), 300.0)?,
+        max_wait_s: reader.required_number(
+          hold.get("max_wait_s"),
+          &format!("{place}.hold.max_wait_s"),
+          &owner,
+        )?,
       },
       group: match one.get("group") {
         None => None,
@@ -556,8 +577,8 @@ pub fn parse_rules(source: &str, file: &str) -> Result<Rules, RulesError> {
         .map(|(k, name)| reader.text(Some(name), &format!("{place}.apart[{k}]")))
         .collect::<Read<Vec<_>>>()?,
       vram_mib: optional_number(&reader, one, "vram_mib", &place)?,
-      load_s: optional_number(&reader, one, "load_s", &place)?,
-      unload_s: optional_number(&reader, one, "unload_s", &place)?,
+      load_s: seconds("load_s")?,
+      unload_s: seconds("unload_s")?,
       measured_at: one.get("measured_at").map(Yaml::as_words),
       dump: reader.dump(one.get("dump"), &format!("{place}.dump"))?,
     });

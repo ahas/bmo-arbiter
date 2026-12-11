@@ -326,8 +326,9 @@ impl Placements {
   }
 }
 
-fn priority_of(service: &str, declarations: &[Declaration]) -> i64 {
-  declarations.iter().find(|one| one.service == service).map_or(0, |one| one.priority)
+// A service no declaration stands for has no priority, and stands after every declared one.
+fn priority_of(service: &str, declarations: &[Declaration]) -> Option<i64> {
+  declarations.iter().find(|one| one.service == service).map(|one| one.priority)
 }
 
 fn by_priority<'a>(services: &[&'a str], declarations: &[Declaration]) -> Vec<&'a str> {
@@ -435,8 +436,9 @@ pub trait Hands: Send + Sync {
   /// The services declared in the tree the hands install from, read as it stands now.
   fn declarations(&self) -> Result<Vec<Declaration>, String>;
   fn nodes(&self) -> BoxFuture<'_, Result<Vec<NodeRow>, String>>;
-  /// Whether the node's machine is a person's desktop, as its arbiter says.
-  fn desktop<'a>(&'a self, node: &'a str) -> BoxFuture<'a, bool>;
+  /// Whether the node's machine is a person's desktop, as its arbiter says; the fault where the node cannot be
+  /// reached to ask.
+  fn desktop<'a>(&'a self, node: &'a str) -> BoxFuture<'a, Result<bool, String>>;
   fn set_role<'a>(&'a self, node: &'a str, role: Option<&'a str>) -> BoxFuture<'a, Result<(), String>>;
   /// The node's occupants file as it stands, or none where it has none.
   fn occupants<'a>(&'a self, node: &'a str) -> BoxFuture<'a, Result<Option<String>, String>>;
@@ -584,6 +586,8 @@ pub struct Placer {
   state_file: PathBuf,
   journal_file: PathBuf,
   board: Arc<Mutex<Board>>,
+  // The tiers of the rules as they were last read, which stand where the file does not read.
+  read_tiers: Mutex<Option<BTreeMap<String, Num>>>,
 }
 
 /// Why a request stopped, at which step, and whether what it did was undone.
@@ -615,6 +619,7 @@ impl Placer {
       state_file: placements_dir.join("services.json"),
       journal_file: placements_dir.join("services-request.json"),
       board,
+      read_tiers: Mutex::new(None),
     }
   }
 
@@ -642,16 +647,50 @@ impl Placer {
   }
 
   /// Every occupant's tier, from the rules as the file stands now and the declarations the request took; a
-  /// file that does not read gives none of its own.
-  fn tiers(&self) -> BTreeMap<String, Num> {
-    let given = read_rules(&self.rules_file).ok().flatten().map(|rules| rules.tiers).unwrap_or_default();
-    tiers_of(&given, &self.declared())
+  /// file that does not read leaves the tiers of the rules last read standing (`docs/api.md`, 「The rules
+  /// file」), and the fault is the file's where none was read yet.
+  fn tiers(&self) -> Result<BTreeMap<String, Num>, String> {
+    let mut read = self
+      .read_tiers
+      .lock()
+      .map_err(|_| "the kept tiers are unreadable: a call panicked holding them".to_owned())?;
+    let given = match read_rules(&self.rules_file) {
+      Ok(rules) => {
+        let tiers = rules.map(|rules| rules.tiers).unwrap_or_default();
+        *read = Some(tiers.clone());
+        tiers
+      }
+      Err(fault) => match read.as_ref() {
+        Some(last) => last.clone(),
+        None => return Err(fault.0),
+      },
+    };
+    Ok(tiers_of(&given, &self.declared()))
   }
 
-  /// The master's state as it stands; none before the first adoption.
-  pub fn state(&self) -> Option<Placements> {
-    let text = std::fs::read_to_string(&self.state_file).ok()?;
-    serde_json::from_str(&text).ok()
+  /// The order of a node's occupants as the placement gives it, with whether its machine is a desktop as its
+  /// arbiter says and the tiers of the rules.
+  async fn occupants_order(
+    &self,
+    node: &str,
+    placements: &Placements,
+    declarations: &[Declaration],
+  ) -> Result<String, String> {
+    let desktop = self.hands.desktop(node).await?;
+    Ok(occupants_of(node, placements, declarations, &self.tiers()?, desktop))
+  }
+
+  /// The master's state as it stands; none before the first adoption, and the fault, naming the file, where
+  /// it cannot be read.
+  pub fn state(&self) -> Result<Option<Placements>, String> {
+    let text = match std::fs::read_to_string(&self.state_file) {
+      Ok(text) => text,
+      Err(fault) if fault.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+      Err(fault) => return Err(format!("{}: {fault}", self.state_file.display())),
+    };
+    serde_json::from_str(&text)
+      .map(Some)
+      .map_err(|fault| format!("{}: {fault}", self.state_file.display()))
   }
 
   fn save_state(&self, placements: &Placements) -> Result<(), String> {
@@ -719,7 +758,7 @@ impl Placer {
   /// roles that name it; a service whose adapter and roles disagree is unsettled.
   pub async fn adopt(&self, say: &Say) -> Result<Placements, String> {
     self.read_declarations()?;
-    if let Some(standing) = self.state() {
+    if let Some(standing) = self.state()? {
       self.show(&standing);
       return Ok(standing);
     }
@@ -776,7 +815,7 @@ impl Placer {
 
   /// What differs between the master's state and what stands, each said once and none of it followed.
   pub async fn drift(&self, say: &Say) -> Result<Vec<String>, String> {
-    let Some(placements) = self.state() else { return Ok(Vec::new()) };
+    let Some(placements) = self.state()? else { return Ok(Vec::new()) };
     self.read_declarations()?;
     let declarations = self.declared();
     let mut found = Vec::new();
@@ -810,13 +849,13 @@ impl Placer {
       if placements.on(&row.name).is_empty() {
         continue;
       }
-      let derived = occupants_of(
-        &row.name,
-        &placements,
-        &declarations,
-        &self.tiers(),
-        self.hands.desktop(&row.name).await,
-      );
+      let derived = match self.occupants_order(&row.name, &placements, &declarations).await {
+        Ok(derived) => derived,
+        Err(fault) => {
+          found.push(format!("{}: the occupants were not derived: {fault}", row.name));
+          continue;
+        }
+      };
       match self.hands.occupants(&row.name).await {
         Ok(standing) if standing.as_deref().map(str::trim) == Some(derived.as_str()) => {}
         Ok(standing) => found.push(format!(
@@ -948,7 +987,7 @@ impl Placer {
     let Some(row) = rows.iter().find(|row| row.name == node) else {
       return Err(refuse(format!("the node service holds no {node}")));
     };
-    let before = self.state().unwrap_or_default();
+    let before = self.state().map_err(refuse)?.unwrap_or_default();
     // Services standing alone at one priority share a node as equals, its reservation naming them all.
     let shares = |other: &str| {
       declaration.alone
@@ -1025,12 +1064,14 @@ impl Placer {
       Err(stopped) => return Err(self.finish_with_undo(&journal, stopped, say).await),
     }
 
+    let mut standing = after.clone();
     if declaration.spread == Spread::One && !old.is_empty() {
       self.begin(&mut journal, Step::Narrowed, say)?;
       let mut narrowed = after.clone();
       narrowed.services.insert(service.to_owned(), vec![node.to_owned()]);
-      if let Err(why) = self.save_state(&narrowed) {
-        say(format!("the placement was not narrowed to {node}: {why}"));
+      match self.save_state(&narrowed) {
+        Ok(()) => standing = narrowed.clone(),
+        Err(why) => say(format!("the placement was not narrowed to {node}: {why}")),
       }
       for gone in &old {
         if declaration.adapter.is_some() {
@@ -1051,18 +1092,18 @@ impl Placer {
         {
           say(format!("{gone}: the role was not changed: {why}"));
         }
-        let order =
-          occupants_of(gone, &narrowed, &declarations, &self.tiers(), self.hands.desktop(gone).await);
-        if let Err(why) = self.hands.write_occupants(gone, Some(&order)).await {
-          say(format!("{gone}: the occupants were not written: {why}"));
+        match self.occupants_order(gone, &narrowed, &declarations).await {
+          Ok(order) => {
+            if let Err(why) = self.hands.write_occupants(gone, Some(&order)).await {
+              say(format!("{gone}: the occupants were not written: {why}"));
+            }
+          }
+          Err(why) => say(format!("{gone}: the occupants were not written: {why}")),
         }
       }
     }
     self.clear_journal();
-    say(format!(
-      "{service} stands on {}",
-      words(self.state().unwrap_or_default().nodes_of(service))
-    ));
+    say(format!("{service} stands on {}", words(standing.nodes_of(service))));
     Ok(())
   }
 
@@ -1094,7 +1135,10 @@ impl Placer {
     }
 
     self.begin(journal, Step::Occupants, say)?;
-    let order = occupants_of(&node, after, &declarations, &self.tiers(), self.hands.desktop(&node).await);
+    let order = self.occupants_order(&node, after, &declarations).await.map_err(|why| Stopped {
+      step: Some(Step::Occupants),
+      why,
+    })?;
     self.hands.write_occupants(&node, Some(&order)).await.map_err(|why| Stopped {
       step: Some(Step::Occupants),
       why,
@@ -1142,7 +1186,7 @@ impl Placer {
     let declaration = self.declaration(service).ok_or_else(|| {
       refuse(format!("no {service}{DECLARATION_SUFFIX} or [card] table declares {service}"))
     })?;
-    let before = self.state().unwrap_or_default();
+    let before = self.state().map_err(refuse)?.unwrap_or_default();
     if let Some(why) = before.unsettled.get(service) {
       return Err(refuse(format!("{service}'s placement is unsettled ({why}); a place settles it first")));
     }
@@ -1198,7 +1242,10 @@ impl Placer {
         })?;
       }
       self.begin(&mut journal, Step::Occupants, say)?;
-      let order = occupants_of(node, &after, &declarations, &self.tiers(), self.hands.desktop(node).await);
+      let order = self.occupants_order(node, &after, &declarations).await.map_err(|why| Stopped {
+        step: Some(Step::Occupants),
+        why,
+      })?;
       self.hands.write_occupants(node, Some(&order)).await.map_err(|why| Stopped {
         step: Some(Step::Occupants),
         why,

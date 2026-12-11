@@ -39,6 +39,8 @@ pub struct UnitView {
 #[derive(Debug, Clone, PartialEq)]
 pub struct TicketView {
   pub ticket: String,
+  /// The id the string is written from.
+  pub id: i64,
   pub service: String,
   pub turn: bool,
   pub position: Option<i64>,
@@ -60,6 +62,7 @@ pub struct TicketView {
 pub struct Turn {
   pub service: String,
   pub ticket: String,
+  pub id: i64,
   pub waited_ms: i64,
   /// Whether the turn is in use (given and not resting).
   pub in_use: Option<bool>,
@@ -157,6 +160,7 @@ pub fn card_from(card: &Card, node: &str) -> CardView {
       let need = ticket.need.as_ref();
       TicketView {
         ticket: ticket.id.to_string(),
+        id: ticket.id,
         service: ticket.service_name.clone(),
         turn: ticket.turn,
         position: ticket.position,
@@ -174,6 +178,7 @@ pub fn card_from(card: &Card, node: &str) -> CardView {
   let turn = queue.iter().find(|ticket| ticket.turn).map(|holder| Turn {
     service: holder.service.clone(),
     ticket: holder.ticket.clone(),
+    id: holder.id,
     waited_ms: holder.waited_ms,
     in_use: holder.in_use,
     gives_way_to: holder.gives_way_to.clone(),

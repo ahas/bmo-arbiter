@@ -23,16 +23,26 @@ nodes:
   - name: compute
     select: { role: model }
     pool: true
+    reserve_mib: 0
 units:
   - unit: "model/*"
     kind: resident
     priority: 50
+    hold: { max_wait_s: 300 }
+    load_s: 1
+    unload_s: 1
   - unit: "voice/*"
     priority: 60
+    hold: { max_wait_s: 300 }
+    load_s: 1
+    unload_s: 1
     vram_mib: 6000
   - unit: "coder/*"
     kind: on-demand
     priority: 50
+    hold: { max_wait_s: 300 }
+    load_s: 1
+    unload_s: 1
     group: coder/pipeline
     vram_mib: 6000
 rules:
@@ -309,6 +319,24 @@ async fn a_ticket_held_is_planned_again_once_room_can_be_made() {
   assert_eq!(evicted.len(), 1);
   assert!(evicted[0].contains("/card-units/model%2Fstore"), "{evicted:?}");
   assert!(evicted[0].contains("back once 1 is done"), "{evicted:?}");
+}
+
+#[tokio::test]
+async fn a_rules_file_that_leaves_a_unit_its_priority_out_is_refused_and_the_rules_read_before_stand() {
+  let (mut master, stand) = master(slave(1500.0, store_resident(), None, asking(1)));
+  master.discover().await;
+  master.poll().await;
+  assert_eq!(master.state().master.rules_error, None);
+  assert!(!sent(&stand, "evict").is_empty());
+
+  rewrite_rules(&stand, "units:\n  - unit: \"voice/*\"\n    vram_mib: 6000\n");
+  master.poll().await;
+
+  let state = master.state();
+  let fault = state.master.rules_error.expect("the file is refused");
+  assert!(fault.contains("units[0].priority must be given for unit voice/*"), "{fault}");
+  assert_eq!(state.declared.len(), 3);
+  assert!(state.events.iter().any(|event| event.code == "rules-unreadable"));
 }
 
 #[tokio::test]
@@ -837,7 +865,7 @@ async fn an_occupant_of_a_later_tier_is_unloaded_by_default_and_one_of_an_earlie
   ));
   std::fs::write(
     stand.dir.join("card-rules.yaml"),
-    "occupants:\n  - name: model\n    tier: 0.5\n  - name: voice\n    tier: 1\nunits:\n  - unit: \"voice/*\"\n    vram_mib: 6000\n",
+    "occupants:\n  - { name: model, claims: false, tier: 0.5 }\n  - { name: voice, claims: false, tier: 1 }\nnodes:\n  - name: every\n    select: {}\n    reserve_mib: 0\nunits:\n  - unit: \"model/*\"\n    priority: 50\n    hold: { max_wait_s: 300 }\n    load_s: 1\n    unload_s: 1\n  - unit: \"voice/*\"\n    priority: 50\n    hold: { max_wait_s: 300 }\n    load_s: 1\n    unload_s: 1\n    vram_mib: 6000\n",
   )
   .unwrap();
   master.discover().await;
@@ -850,7 +878,7 @@ async fn an_occupant_of_a_later_tier_is_unloaded_by_default_and_one_of_an_earlie
 
   rewrite_rules(
     &stand,
-    "occupants:\n  - name: model\n    tier: 2\n  - name: voice\n    tier: 1\nunits:\n  - unit: \"voice/*\"\n    vram_mib: 6000\n",
+    "occupants:\n  - { name: model, claims: false, tier: 2 }\n  - { name: voice, claims: false, tier: 1 }\nnodes:\n  - name: every\n    select: {}\n    reserve_mib: 0\nunits:\n  - unit: \"model/*\"\n    priority: 50\n    hold: { max_wait_s: 300 }\n    load_s: 1\n    unload_s: 1\n  - unit: \"voice/*\"\n    priority: 50\n    hold: { max_wait_s: 300 }\n    load_s: 1\n    unload_s: 1\n    vram_mib: 6000\n",
   );
   master.poll().await;
   let evicted = sent(&stand, "evict");
@@ -1637,7 +1665,9 @@ async fn no_rank_takes_a_card_a_claim_or_the_bench_holds_and_a_claim_takes_a_car
     .insert("a".into(), slave(9000.0, store_resident(), Some("trainer"), json!([])));
   rewrite_rules(
     &stand,
-    &format!("{RULES}\noccupants:\n  - name: trainer\n    tier: 0\n    claims: true\n"),
+    &format!(
+      "{RULES}\noccupants:\n  - {{ name: trainer, claims: true, first: true, tier: 0, seen_by: {{ tickets: true }} }}\n"
+    ),
   );
   rounds(&mut master, 1).await;
   assert_eq!(adapted(&stand), ["vision stop a"]);
@@ -2142,7 +2172,10 @@ async fn a_claimants_ticket_held_behind_a_running_demand_takes_nothing_from_it_u
     demanding(&["a"], services, &[("painter", &["a"])], &["painter a"]).await;
   rewrite_rules(
     &stand,
-    &format!("occupants:\n  - name: tester\n    claims: true\n    tier: 0\n{}", RULES.trim_start()),
+    &format!(
+      "occupants:\n  - {{ name: tester, claims: true, first: true, tier: 0, seen_by: {{ tickets: true }} }}\n{}",
+      RULES.trim_start()
+    ),
   );
   let draw = ask(&demands, "painter", None, None);
   rounds(&mut master, 1).await;

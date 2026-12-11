@@ -51,13 +51,19 @@ pub fn parse_machine(text: &str) -> Option<Machine> {
   let mib = said(text, "MACHINE_CARD_MIB")
     .and_then(|mib| mib.parse::<u64>().ok())
     .filter(|mib| *mib > 0);
-  let name = said(text, "MACHINE_CARD_NAME").unwrap_or_default();
-  let card = match mib {
-    Some(total_mib) if !name.is_empty() => Some(Card {
+  let name = said(text, "MACHINE_CARD_NAME").filter(|name| !name.is_empty());
+  let card = match (mib, name) {
+    (Some(total_mib), Some(name)) => Some(Card {
       name: name.to_owned(),
       total_mib,
     }),
-    _ => None,
+    (Some(total_mib), None) => {
+      eprintln!(
+        "bmo-arbiter: the machine's driver gave a card of {total_mib} MiB and no name; the card is left out"
+      );
+      None
+    }
+    (None, _) => None,
   };
   Some(Machine { wsl, card })
 }

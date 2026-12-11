@@ -5,7 +5,7 @@
 
 use std::collections::BTreeMap;
 use std::io::{Read as _, Write as _};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use bmo_arbiter_client::ArbiterClient;
@@ -17,8 +17,8 @@ use serde_json::{Value, json};
 /// The entry this executable answers, as its manifest declares it.
 pub const ENTRY: &str = "bmo/gpu";
 
-/// The master's loopback port where nothing names another.
-pub const DEFAULT_PORT: u16 = 7440;
+/// The deployment's settings file under the account's home, the one the master's unit reads.
+pub const SETTINGS_FILE: &str = ".config/bmo-arbiter/env";
 
 /// One call handed by the tool host.
 #[derive(Debug, Deserialize)]
@@ -82,7 +82,10 @@ pub async fn run() -> ExitCode {
     Ok(handed) => handed,
     Err(why) => return write(&Answer::refusal(format!("the call does not read: {why}"))),
   };
-  let (base, token) = master();
+  let (base, token) = match master() {
+    Ok(master) => master,
+    Err(why) => return write(&Answer::refusal(why)),
+  };
   write(&answer_with(&base, token, &handed).await)
 }
 
@@ -131,31 +134,35 @@ pub async fn usage_at(base: &str, token: Option<String>) -> Result<Usage, String
   })
 }
 
-/// The master's address and token: `CARD_MASTER_URL` and `CARD_MASTER_TOKEN`, else `CARD_MASTER_PORT` on
-/// the loopback, else the settings the deployed master reads beside its unit.
-pub fn master() -> (String, Option<String>) {
-  let file = settings_file();
+/// The master's address and token, from the settings file under the home `HOME` names; the fault names what
+/// is missing.
+pub fn master() -> Result<(String, Option<String>), String> {
+  let home = std::env::var_os("HOME")
+    .map(PathBuf::from)
+    .ok_or_else(|| format!("HOME is not set, so {SETTINGS_FILE} cannot be found"))?;
+  master_in(&home.join(SETTINGS_FILE))
+}
+
+/// The master's address (`CARD_MASTER_URL`) and token (`CARD_MASTER_TOKEN`, none where the file gives none)
+/// as the settings file gives them.
+pub fn master_in(file: &Path) -> Result<(String, Option<String>), String> {
+  let settings = settings_file(file)?;
   let setting = |name: &str| {
-    std::env::var(name)
-      .ok()
-      .or_else(|| file.get(name).cloned())
+    settings
+      .get(name)
       .map(|value| value.trim().to_owned())
       .filter(|value| !value.is_empty())
   };
-  let base = setting("CARD_MASTER_URL").unwrap_or_else(|| {
-    let port = setting("CARD_MASTER_PORT")
-      .and_then(|port| port.parse::<u16>().ok())
-      .unwrap_or(DEFAULT_PORT);
-    format!("http://127.0.0.1:{port}")
-  });
-  (base, setting("CARD_MASTER_TOKEN"))
+  let base =
+    setting("CARD_MASTER_URL").ok_or_else(|| format!("{}: CARD_MASTER_URL is not set", file.display()))?;
+  Ok((base, setting("CARD_MASTER_TOKEN")))
 }
 
-fn settings_file() -> BTreeMap<String, String> {
-  let home = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("/"));
-  dotenvy::from_path_iter(home.join(".config/bmo-arbiter/env"))
-    .map(|settings| settings.flatten().collect())
-    .unwrap_or_default()
+fn settings_file(file: &Path) -> Result<BTreeMap<String, String>, String> {
+  dotenvy::from_path_iter(file)
+    .map_err(|why| format!("{}: {why}", file.display()))?
+    .collect::<Result<_, _>>()
+    .map_err(|why| format!("{}: {why}", file.display()))
 }
 
 /// The reading as a person reads it: one line for each card first, then the engine resident on it and

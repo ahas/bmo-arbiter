@@ -40,19 +40,22 @@ impl Roots {
 /// release of whatever unit started the shell, and such a foreign tree is passed by; else, where the
 /// binary `<tree>/bin/bmo-arbiter` stands in a release beside the deploy link's, the link itself, never
 /// resolved, so each read finds the release live then; else the tree the binary stands in
-/// (docs/placement.md, 「Master and slaves」).
-pub fn code_root(deploy_dir: Option<PathBuf>, exe: Option<&Path>, link: &Path) -> PathBuf {
+/// (docs/placement.md, 「Master and slaves」); the fault where the binary's place is not known.
+pub fn code_root(deploy_dir: Option<PathBuf>, exe: Option<&Path>, link: &Path) -> Result<PathBuf, String> {
   if let Some(named) = deploy_dir.filter(|named| names_arbiter_tree(named)) {
-    return named;
+    return Ok(named);
   }
   let Some(tree) = exe.and_then(|exe| Some(exe.parent()?.parent()?.to_owned())) else {
-    return PathBuf::from(".");
+    return Err(
+      "the arbiter's own tree is not known: the binary's place cannot be read; name it with --code-root"
+        .to_owned(),
+    );
   };
   let store_of = |path: &Path| std::fs::canonicalize(path).ok()?.parent().map(Path::to_owned);
-  match store_of(link) {
+  Ok(match store_of(link) {
     Some(releases) if store_of(&tree).as_ref() == Some(&releases) => link.to_owned(),
     _ => tree,
-  }
+  })
 }
 
 /// Whether the tree `BMO_DEPLOY_DIR` names is the arbiter's own: it carries the node arbiter's package,

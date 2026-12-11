@@ -8,7 +8,7 @@ use std::path::Path;
 use bmo_arbiter_client::card::UnitState;
 use bmo_arbiter_client::cluster::CardTurn;
 use bmo_arbiter_client::usage::{Usage, UsageCard, UsageNode, UsageUnit, UsageWaiter};
-use gpu_tool::{ENTRY, Handed, answer_with, lines, usage_at};
+use gpu_tool::{ENTRY, Handed, answer_with, lines, master_in, usage_at};
 use serde_json::{Value, json};
 
 fn manifest() -> toml::Table {
@@ -147,4 +147,22 @@ async fn the_tool_says_the_master_does_not_answer_when_it_is_down() {
   assert!(answer.is_error, "{}", answer.text());
   assert!(answer.structured.is_none(), "{answer:?}");
   assert!(answer.text().contains("does not answer"), "{}", answer.text());
+}
+
+#[test]
+fn a_settings_file_without_the_masters_address_names_it() {
+  let dir = tempfile::tempdir().unwrap();
+  let file = dir.path().join("env");
+
+  let missing = master_in(&file).unwrap_err();
+  assert!(missing.contains(&file.display().to_string()), "{missing}");
+
+  std::fs::write(&file, "CARD_MASTER_TOKEN=secret\n").unwrap();
+  let fault = master_in(&file).unwrap_err();
+  assert!(fault.contains("CARD_MASTER_URL is not set") && fault.contains("env"), "{fault}");
+
+  std::fs::write(&file, "CARD_MASTER_URL=http://127.0.0.1:7440\n").unwrap();
+  assert_eq!(master_in(&file), Ok(("http://127.0.0.1:7440".to_owned(), None)));
+  std::fs::write(&file, "CARD_MASTER_URL=http://127.0.0.1:7441\nCARD_MASTER_TOKEN=secret\n").unwrap();
+  assert_eq!(master_in(&file), Ok(("http://127.0.0.1:7441".to_owned(), Some("secret".to_owned()))));
 }

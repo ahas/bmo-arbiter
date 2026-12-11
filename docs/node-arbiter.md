@@ -536,7 +536,8 @@ Each occupant chooses how it waits, inside the contract above:
   without the evictable backend ignores both.
 - **It lends only with lend settings,** which the borrowing engine's install writes through the master's
   `lend` verb: the head's key (`LLM_KEY`), the address the node waits on (`CARD_ADDRESS`), the service the
-  card is lent to (`CARD_LEND_SERVICE`, the name its units and its turns stand under), whether the hold is
+  card is lent to (`CARD_LEND_SERVICE`, the name its units, its turns and the rpc-server's process on the
+  card stand under), whether the hold is
   packed beside the lock (`CARD_PACKED`), the rpc-server that install builds (`CARD_RPC_SERVER`), its
   tensor cache (`CARD_RPC_CACHE`) and the slot pieces' folder (`CARD_SLOT_DIR`). Without them the arbiter
   opens no port on the inner network, and settings that lack any of them stop the arbiter at its start,

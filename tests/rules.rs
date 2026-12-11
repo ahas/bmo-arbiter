@@ -29,7 +29,7 @@ fn its_three_parts_are_read_and_checked() {
   let router = &rules.units[1];
   assert_eq!(
     (router.unit.as_str(), router.service.as_str(), router.kind, router.load_s),
-    ("router/*", "router", UnitKind::Fill, Some(Num(17.0)))
+    ("router/*", "router", UnitKind::Fill, Num(17.0))
   );
   let voice = &rules.rules[1];
   assert_eq!(voice.name, "voice-on-compute");
@@ -75,15 +75,23 @@ fn the_occupants_that_take_the_card_how_each_is_seen_and_the_host_memory_it_need
   assert_eq!((rules.groups[0].dump, rules.groups[0].ram_max_gib), (Some(Dump::Ram), Some(Num(24.0))));
   assert_eq!((rules.groups[1].dump, rules.groups[1].ram_max_gib), (None, None));
   assert_eq!(rules.units[0].dump, Some(Dump::Disk));
-  assert!(refusal("occupants:\n  - name: x\n    first: true\n").contains("occupants[0].first"));
+  assert!(
+    refusal("occupants:\n  - name: x\n    claims: false\n    first: true\n").contains("occupants[0].first")
+  );
   assert!(
     refusal("occupants:\n  - { name: x, claims: true, ram_free: some }\n")
       .contains("occupants[0].ram_free")
   );
   assert!(
-    refusal("occupants:\n  - { name: x, claims: true }\n  - { name: x, claims: true }\n").contains("twice")
+    refusal(
+      "occupants:\n  - { name: x, claims: false, tier: 1 }\n  - { name: x, claims: false, tier: 1 }\n"
+    )
+    .contains("twice")
   );
-  assert!(refusal("nodes:\n  - select: { role: a }\n    dump: tape\n").contains("nodes[0].dump"));
+  assert!(
+    refusal("nodes:\n  - select: { role: a }\n    reserve_mib: 0\n    dump: tape\n")
+      .contains("nodes[0].dump")
+  );
   assert!(
     refusal("rules:\n  - when: { jobs: true }\n").contains("rules[0].when holds request, desktop and on")
   );
@@ -162,9 +170,9 @@ fn what_a_node_is_pushed_is_the_json_its_slave_reads() {
 }
 
 #[test]
-fn every_occupant_entry_gives_its_tier_a_claimant_standing_at_nought_where_it_gives_none() {
+fn every_occupant_entry_gives_its_tier_a_claimant_says_its_own_and_one_with_none_stands_at_two() {
   let rules = read(
-    "occupants:\n  - name: runner\n    claims: true\n  - name: trainer\n    tier: 0.5\n  - name: speaker\n    tier: 1\n  - name: quiet\n",
+    "occupants:\n  - { name: runner, claims: true, first: true, tier: 0, seen_by: { tickets: true } }\n  - { name: trainer, claims: false, tier: 0.5 }\n  - { name: speaker, claims: false, tier: 1 }\n  - { name: quiet, claims: false }\n",
   );
   assert_eq!(rules.occupants.len(), 1);
   assert_eq!(rules.occupants[0].tier, Num(0.0));
@@ -177,8 +185,68 @@ fn every_occupant_entry_gives_its_tier_a_claimant_standing_at_nought_where_it_gi
     desktop: false,
   };
   assert_eq!(rules.for_node(&node).tiers, rules.tiers);
-  assert!(refusal("occupants:\n  - name: x\n    tier: -1\n").contains("occupants[0].tier"));
   assert!(
-    refusal("occupants:\n  - name: x\n    tier: 1\n  - name: x\n    tier: 2\n").contains("names x twice")
+    refusal("occupants:\n  - name: x\n    claims: false\n    tier: -1\n").contains("occupants[0].tier")
   );
+  assert!(
+    refusal(
+      "occupants:\n  - { name: x, claims: false, tier: 1 }\n  - { name: x, claims: false, tier: 2 }\n"
+    )
+    .contains("names x twice")
+  );
+}
+
+const UNIT: &str = "units:\n  - unit: \"voice/x\"\n    priority: 40\n    hold: { max_wait_s: 60 }\n    load_s: 2\n    unload_s: 1\n";
+
+#[test]
+fn a_unit_with_every_required_key_reads() {
+  let rules = read(UNIT);
+  let unit = &rules.units[0];
+  assert_eq!(
+    (unit.priority, unit.hold.max_wait_s, unit.load_s, unit.unload_s),
+    (Num(40.0), Num(60.0), Num(2.0), Num(1.0))
+  );
+}
+
+#[test]
+fn a_unit_without_a_required_key_is_refused_naming_the_unit_and_the_key() {
+  for (key, line) in [
+    ("priority", "    priority: 40\n"),
+    ("hold.max_wait_s", "    hold: { max_wait_s: 60 }\n"),
+    ("load_s", "    load_s: 2\n"),
+    ("unload_s", "    unload_s: 1\n"),
+  ] {
+    let fault = refusal(&UNIT.replace(line, ""));
+    assert!(
+      fault.contains(&format!("units[0].{key} must be given for unit voice/x")),
+      "{key}: {fault}"
+    );
+  }
+}
+
+#[test]
+fn an_occupant_or_a_group_without_a_required_key_is_refused_naming_it_and_the_key() {
+  let claimant =
+    "occupants:\n  - { name: joy, claims: true, first: true, tier: 0, seen_by: { tickets: true } }\n";
+  assert!(parse_rules(claimant, RULES_FILE).is_ok());
+  for (key, text) in [
+    ("claims", "occupants:\n  - { name: joy, tier: 0 }\n"),
+    (
+      "first",
+      "occupants:\n  - { name: joy, claims: true, tier: 0, seen_by: { tickets: true } }\n",
+    ),
+    ("seen_by.tickets", "occupants:\n  - { name: joy, claims: true, first: true, tier: 0 }\n"),
+    (
+      "tier",
+      "occupants:\n  - { name: joy, claims: true, first: true, seen_by: { tickets: true } }\n",
+    ),
+  ] {
+    let fault = refusal(text);
+    assert!(
+      fault.contains(&format!("occupants[0].{key} must be given for occupant joy")),
+      "{key}: {fault}"
+    );
+  }
+  let fault = refusal("nodes:\n  - name: compute\n    select: { role: model }\n");
+  assert!(fault.contains("nodes[0].reserve_mib must be given for node group compute"), "{fault}");
 }

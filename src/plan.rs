@@ -4,11 +4,7 @@
 
 use std::collections::BTreeSet;
 
-use crate::rules::{DEFAULT_PRIORITY, Eviction, NodeFacts, Rules, Selector, UnitKind, matches, selects};
-
-// What moving a unit costs where neither the slave nor the rules give a measured time: its size at the
-// dump store's measured rate, each way.
-const MIB_PER_S: f64 = 1800.0;
+use crate::rules::{Eviction, NodeFacts, Rules, Selector, UnitKind, matches, selects};
 
 // The most units a card's search weighs at once; a card holds a few.
 const SEARCHED: usize = 16;
@@ -78,62 +74,75 @@ pub enum Decision {
 }
 
 impl Rules {
-  /// Unloading and loading a unit back: as its slave measured, else as the rules say, else by its size.
-  fn move_of(&self, unit: &PictureUnit) -> f64 {
+  /// Unloading and loading a unit back: as its slave measured, else as the rules say; the fault names the
+  /// unit and what no declaration gives it.
+  fn move_of(&self, unit: &PictureUnit) -> Result<f64, String> {
     let spec = self.spec_of(&unit.name);
-    let by_size = unit.vram_mib / MIB_PER_S;
-    let unload = unit.unload_s.or(spec.and_then(|one| one.unload_s.map(|n| n.0))).unwrap_or(by_size);
-    let load = unit.load_s.or(spec.and_then(|one| one.load_s.map(|n| n.0))).unwrap_or(by_size);
-    unload + load
+    let given = |measured: Option<f64>, declared: fn(&crate::rules::UnitSpec) -> f64, key: &str| {
+      measured
+        .or(spec.map(declared))
+        .ok_or_else(|| format!("no declaration gives {} its {key}", unit.name))
+    };
+    let unload = given(unit.unload_s, |one| one.unload_s.0, "unload_s")?;
+    let load = given(unit.load_s, |one| one.load_s.0, "load_s")?;
+    Ok(unload + load)
   }
 
   /// What a set of units costs to move: each one's move, and for every group among them the asker's hold,
   /// since the rest of that group waits at its stage for as long as the asker keeps the room.
-  fn set_cost(&self, units: &[&PictureUnit], wait_s: f64) -> f64 {
+  fn set_cost(&self, units: &[&PictureUnit], wait_s: f64) -> Result<f64, String> {
     let groups: BTreeSet<&str> = units
       .iter()
       .filter_map(|unit| self.spec_of(&unit.name)?.group.as_deref())
       .filter(|g| !g.is_empty())
       .collect();
-    units.iter().map(|unit| self.move_of(unit)).sum::<f64>() + groups.len() as f64 * wait_s
+    let moves = units.iter().map(|unit| self.move_of(unit)).sum::<Result<f64, String>>()?;
+    Ok(moves + groups.len() as f64 * wait_s)
   }
 
   /// Where an asked unit goes and what goes to make room, by the first rule its request matches, or by
   /// tier, priority and size where none does; a hold where nothing fits.
   pub fn plan(&self, picture: &[PictureNode], request: &Request) -> Decision {
-    let spec = self.spec_of(&request.unit);
     let rule = self
       .rules
       .iter()
       .find(|one| one.when.request.as_deref().is_some_and(|asked| matches(asked, &request.unit)));
     let rule_name = rule.map(|one| one.name.clone());
-    let Some(vram) = request.vram_mib.or(spec.and_then(|one| one.vram_mib.map(|n| n.0))) else {
+    let Some(spec) = self.spec_of(&request.unit) else {
+      return Decision::Hold {
+        reason: format!("no declaration gives {} its priority", request.unit),
+        rule: rule_name,
+      };
+    };
+    let Some(vram) = request.vram_mib.or(spec.vram_mib.map(|n| n.0)) else {
       return Decision::Hold {
         reason: format!("neither the rules nor the request give the card memory {} needs", request.unit),
         rule: rule_name,
       };
     };
-    let priority = spec.map_or(DEFAULT_PRIORITY, |one| one.priority.0);
-    let asker = spec.map_or_else(
-      || request.unit.split('/').next().unwrap_or_default().to_owned(),
-      |one| one.service.clone(),
-    );
-    let asker_tier = self.tier_of(&asker);
-    let wait_s = spec.map_or(0.0, |one| one.hold.max_wait_s.0);
+    let priority = spec.priority.0;
+    let asker = spec.service.as_str();
+    let asker_tier = self.tier_of(asker);
+    let wait_s = spec.hold.max_wait_s.0;
     let places: Vec<&PictureNode> = picture
       .iter()
       .filter(|node| {
         node.claimed_by.is_none()
           && selects(request.on.as_ref(), &node.facts)
-          && selects(spec.and_then(|one| one.place.as_ref()), &node.facts)
+          && selects(spec.place.as_ref(), &node.facts)
           && selects(rule.and_then(|one| one.when.on.as_ref()), &node.facts)
           && selects(rule.and_then(|one| one.place.as_ref()), &node.facts)
       })
       .collect();
 
     let mut best: Option<(String, Vec<String>, f64, f64)> = None;
+    let mut undeclared: BTreeSet<String> = BTreeSet::new();
     for node in &places {
-      let reserve = self.group_of(&node.facts).map_or(0.0, |group| group.reserve_mib.0);
+      let Some(group) = self.group_of(&node.facts) else {
+        undeclared.insert(format!("no declaration gives {} its reserve_mib", node.facts.name));
+        continue;
+      };
+      let reserve = group.reserve_mib.0;
       let need = vram + reserve - node.free_mib;
       let resident: Vec<&PictureUnit> =
         node.units.iter().filter(|unit| unit.state.on_card() && unit.evictable).collect();
@@ -158,18 +167,36 @@ impl Rules {
           .filter(|unit| without_node(&unit.name) != without_node(&request.unit))
           .filter(|unit| {
             let tier = self.tier_of(&unit.service);
+            if tier != asker_tier {
+              return tier > asker_tier;
+            }
             let spec = self.spec_of(&unit.name);
             let yields_when_wanted =
               spec.is_some_and(|one| matches!(one.kind, UnitKind::Resident | UnitKind::OnDemand));
-            tier > asker_tier
-              || (tier == asker_tier
-                && (unit.service != asker
-                  || yields_when_wanted
-                  || spec.map_or(DEFAULT_PRIORITY, |one| one.priority.0) < priority))
+            if unit.service != asker || yields_when_wanted {
+              return true;
+            }
+            match spec {
+              Some(one) => one.priority.0 < priority,
+              None => {
+                undeclared.insert(format!("no declaration gives {} its priority", unit.name));
+                false
+              }
+            }
           })
           .collect(),
       };
-      let apart = spec.map(|one| one.apart.as_slice()).unwrap_or_default();
+      let candidates: Vec<&PictureUnit> = candidates
+        .into_iter()
+        .filter(|unit| match self.move_of(unit) {
+          Ok(_) => true,
+          Err(unknown) => {
+            undeclared.insert(unknown);
+            false
+          }
+        })
+        .collect();
+      let apart = spec.apart.as_slice();
       let must_go: Vec<&PictureUnit> = node
         .units
         .iter()
@@ -178,19 +205,35 @@ impl Rules {
       if must_go.iter().any(|unit| !unit.evictable) {
         continue;
       }
+      if let Some(unknown) = must_go.iter().find_map(|unit| self.move_of(unit).err()) {
+        undeclared.insert(unknown);
+        continue;
+      }
       let freed_first: f64 = must_go.iter().map(|unit| unit.vram_mib).sum();
       let rest: Vec<&PictureUnit> = candidates
         .into_iter()
         .filter(|unit| !must_go.iter().any(|gone| std::ptr::eq(*gone, *unit)))
         .collect();
-      let Some(found) = cheapest_set(&rest, need - freed_first, |chosen| {
+      let found = cheapest_set(&rest, need - freed_first, |chosen| {
         let together: Vec<&PictureUnit> = must_go.iter().copied().chain(chosen.iter().copied()).collect();
         self.set_cost(&together, wait_s)
-      }) else {
-        continue;
+      });
+      let found = match found {
+        Ok(Some(found)) => found,
+        Ok(None) => continue,
+        Err(unknown) => {
+          undeclared.insert(unknown);
+          continue;
+        }
       };
       let evict: Vec<&PictureUnit> = must_go.iter().copied().chain(found).collect();
-      let cost_s = (self.set_cost(&evict, wait_s) * 100.0).round() / 100.0;
+      let cost_s = match self.set_cost(&evict, wait_s) {
+        Ok(cost) => (cost * 100.0).round() / 100.0,
+        Err(unknown) => {
+          undeclared.insert(unknown);
+          continue;
+        }
+      };
       let freed: f64 = evict.iter().map(|unit| unit.vram_mib).sum();
       // Of two that cost the same, the one that unloads less.
       let better = match &best {
@@ -249,6 +292,11 @@ impl Rules {
         )
       }
     };
+    let reason = if undeclared.is_empty() {
+      reason
+    } else {
+      format!("{reason}; {}", undeclared.into_iter().collect::<Vec<_>>().join("; "))
+    };
     Decision::Hold {
       reason,
       rule: rule_name,
@@ -262,14 +310,15 @@ fn without_node(name: &str) -> &str {
 }
 
 /// The cheapest set of the candidates that frees at least `need` MiB, by exhaustive search over the few a
-/// card holds; none where all of them together are not enough. Of two that cost the same, the smaller.
+/// card holds; none where all of them together are not enough, a fault where a cost is not known. Of two
+/// that cost the same, the smaller.
 fn cheapest_set<'a>(
   candidates: &[&'a PictureUnit],
   need: f64,
-  cost: impl Fn(&[&'a PictureUnit]) -> f64,
-) -> Option<Vec<&'a PictureUnit>> {
+  cost: impl Fn(&[&'a PictureUnit]) -> Result<f64, String>,
+) -> Result<Option<Vec<&'a PictureUnit>>, String> {
   if need <= 0.0 {
-    return Some(Vec::new());
+    return Ok(Some(Vec::new()));
   }
   let count = candidates.len().min(SEARCHED);
   let mut best: Option<(Vec<&PictureUnit>, f64)> = None;
@@ -285,7 +334,7 @@ fn cheapest_set<'a>(
     if freed < need {
       continue;
     }
-    let total = cost(&chosen);
+    let total = cost(&chosen)?;
     let better = match &best {
       None => true,
       Some((units, cost_s)) => total < *cost_s || (total == *cost_s && chosen.len() < units.len()),
@@ -294,5 +343,5 @@ fn cheapest_set<'a>(
       best = Some((chosen, total));
     }
   }
-  best.map(|(units, _)| units)
+  Ok(best.map(|(units, _)| units))
 }

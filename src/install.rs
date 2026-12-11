@@ -11,7 +11,7 @@ use std::time::Duration;
 use regex::Regex;
 use serde_json::Value;
 
-use crate::machine::{Machine, probe_machine};
+use crate::machine::{Card, Machine, probe_machine};
 use crate::reach::{NodeCalls, RunResult};
 
 /// The arbiter's folder in the node account's home.
@@ -60,7 +60,7 @@ pub fn rival_units_from_env() -> Vec<String> {
     .collect()
 }
 
-const RUNTIME: &str = "export XDG_RUNTIME_DIR=${XDG_RUNTIME_DIR:-/run/user/$(id -u)}";
+const RUNTIME: &str = "export XDG_RUNTIME_DIR=${XDG_RUNTIME_DIR:?XDG_RUNTIME_DIR is not set on this node}";
 
 /// How often the install looks at the steps it waits for: the setup, until it says it ended or its process
 /// is gone, and the arbiter, until its health answers ready or its main process has ended. Neither wait has
@@ -104,10 +104,10 @@ impl Default for Timing {
 
 /// The store's size: as asked — the master asks the size the node's group fixes — else the card's memory
 /// once over, room for everything one card can unload at once.
-pub fn store_bytes(machine: &Machine, gib: Option<f64>) -> u64 {
+pub fn store_bytes(card: &Card, gib: Option<f64>) -> u64 {
   match gib {
     Some(gib) => (gib * f64::from(1u32 << 30)).round() as u64,
-    None => machine.card.as_ref().map_or(0, |card| card.total_mib << 20),
+    None => card.total_mib << 20,
   }
 }
 
@@ -484,7 +484,7 @@ pub async fn install(
   }
   done.push(Step::Upload);
 
-  let size = store_bytes(&probed, options.store_gib);
+  let size = store_bytes(&card, options.store_gib);
   let held = held_units(&calls.exec(&units_ask_command()).await.stdout);
   let stored = calls.exec(&store_command(size, probed.wsl, !held.is_empty())).await;
   let extents = parse_store(&stored.stdout);

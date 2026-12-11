@@ -168,7 +168,10 @@ impl World for LiveWorld {
 
   /// The version of the release the code root names now, read again only where that release moved.
   fn version(&self) -> String {
-    let release = std::fs::canonicalize(&self.code_root).unwrap_or_else(|_| self.code_root.clone());
+    let release = match std::fs::canonicalize(&self.code_root) {
+      Ok(release) => release,
+      Err(fault) => return format!("{}+unknown: {}: {fault}", crate::VERSION, self.code_root.display()),
+    };
     let mut known = self.release.lock().unwrap();
     match &*known {
       Some((read, named)) if *read == release => named.clone(),
@@ -788,7 +791,7 @@ async fn stand(
   master.attach(placer.board());
   let demands = Arc::new(Demands::default());
   master.attach_demands(demands.clone());
-  let descriptions = Arc::new(master.descriptions_folder());
+  let descriptions = Arc::new(master.descriptions_folder().map_err(std::io::Error::other)?);
   let (requests, waiting) = mpsc::unbounded_channel();
   master.discover().await;
   let app = App {

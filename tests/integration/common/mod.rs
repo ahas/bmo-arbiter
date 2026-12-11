@@ -21,12 +21,19 @@ nodes:
   - name: compute
     select: { role: model }
     pool: true
+    reserve_mib: 0
 units:
   - unit: "model/*"
     kind: resident
     priority: 50
+    hold: { max_wait_s: 300 }
+    load_s: 1
+    unload_s: 1
   - unit: "voice/*"
     priority: 60
+    hold: { max_wait_s: 300 }
+    load_s: 1
+    unload_s: 1
     vram_mib: 6000
 rules:
   - when: { request: "voice/*" }

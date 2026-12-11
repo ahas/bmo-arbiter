@@ -135,7 +135,7 @@ fn own_data_root() -> PathBuf {
 
 // The arbiter's own tree, looked up through the deploy link rather than the release the binary started
 // from.
-fn own_code_root() -> PathBuf {
+fn own_code_root() -> Result<PathBuf, String> {
   code_root(
     std::env::var_os("BMO_DEPLOY_DIR").map(PathBuf::from),
     std::env::current_exe().ok().as_deref(),
@@ -346,9 +346,16 @@ async fn run(verb: Verb, roots: &Roots) -> Result<bool, String> {
 #[tokio::main(flavor = "current_thread")]
 async fn main() -> ExitCode {
   let cli = Cli::parse();
+  let code_root = match cli.code_root.map_or_else(own_code_root, Ok) {
+    Ok(code_root) => code_root,
+    Err(fault) => {
+      eprintln!("bmo-arbiter: {fault}");
+      return ExitCode::FAILURE;
+    }
+  };
   let roots = Roots {
     data_root: cli.data_root.unwrap_or_else(own_data_root),
-    code_root: cli.code_root.unwrap_or_else(own_code_root),
+    code_root,
     declaration_roots: declaration_roots_from_env(),
     registry: NodeRegistry::from_env(),
   };

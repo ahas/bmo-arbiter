@@ -44,6 +44,7 @@ An answer with `isError: true` is a refusal; its text says why.
 | `the call does not read: <why>` | The tool host handed the tool a call it could not parse; call again with `--json '{}'`, and report the reason if it repeats. |
 | `the card master does not answer at <address>: ...` | The card master is down; say so and stop. |
 | `the card master answered <status> <code>: ...` | Report the status and code; do not retry in a loop. |
+| `HOME is not set ...` / `<file>: ...` / `<file>: CARD_MASTER_URL is not set` | The tool reads the master's address and token from `~/.config/bmo-arbiter/env` alone; the file or its `CARD_MASTER_URL` line is missing, so report it. |
 | `the card master's address does not read` / `... it is not the usage this tool reads` | The deployment's card master setting is wrong; report it. |
 
 A node the master could not reach is no refusal: it appears as `not reached` with why, and the other nodes are

@@ -5,6 +5,7 @@
 use std::path::{Path, PathBuf};
 
 use crate::install::{InstallOptions, Timing, install, rival_units_from_env};
+use crate::machine::probe_machine;
 use crate::master::BoxFuture;
 use crate::placement::{AdapterAnswer, Declaration, Hands, NodeRow, Say, declarations};
 use crate::reach::{NodeRegistry, NodeShell, bun, run_streaming};
@@ -75,12 +76,11 @@ impl Hands for LiveHands {
     })
   }
 
-  fn desktop<'a>(&'a self, node: &'a str) -> BoxFuture<'a, bool> {
+  fn desktop<'a>(&'a self, node: &'a str) -> BoxFuture<'a, Result<bool, String>> {
     Box::pin(async move {
-      match self.shell(node).await {
-        Ok(shell) => slave_desktop(&shell.exec(SLAVE_UNITS).await.stdout).unwrap_or(false),
-        Err(_) => false,
-      }
+      let shell = self.shell(node).await?;
+      slave_desktop(&shell.exec(SLAVE_UNITS).await.stdout)
+        .ok_or_else(|| format!("{node}: the node's arbiter did not say whether its machine is a desktop"))
     })
   }
 
@@ -147,7 +147,12 @@ impl Hands for LiveHands {
       let rules = with_declared(rules, &self.declaration_roots)?;
       let connection = self.registry()?.listed_connection(node).await?;
       let shell = NodeShell { connection };
-      let desktop = slave_desktop(&shell.exec(SLAVE_UNITS).await.stdout).unwrap_or(false);
+      // A node whose arbiter does not stand yet is a desktop where its machine is a WSL one, as its install
+      // sets it up.
+      let desktop = match slave_desktop(&shell.exec(SLAVE_UNITS).await.stdout) {
+        Some(desktop) => desktop,
+        None => probe_machine(&shell).await.map_err(|why| format!("{node}: {why}"))?.wsl,
+      };
       let facts = NodeFacts {
         name: node.to_owned(),
         role: shell.connection.role.clone(),

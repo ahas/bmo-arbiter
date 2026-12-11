@@ -19,6 +19,7 @@ struct Stand {
   roles: Mutex<BTreeMap<String, Option<String>>>,
   occupants: Mutex<BTreeMap<String, Option<String>>>,
   desktops: Vec<String>,
+  unreached: Vec<String>,
   asked: Mutex<Vec<String>>,
   placed: Mutex<BTreeMap<String, Vec<String>>>,
   failing: Mutex<Option<String>>,
@@ -71,9 +72,12 @@ impl Hands for StandHands {
     Box::pin(async move { Ok(rows) })
   }
 
-  fn desktop<'a>(&'a self, node: &'a str) -> BoxFuture<'a, bool> {
+  fn desktop<'a>(&'a self, node: &'a str) -> BoxFuture<'a, Result<bool, String>> {
+    if self.0.unreached.iter().any(|one| one == node) {
+      return Box::pin(async move { Err(format!("{node} did not answer")) });
+    }
     let desktop = self.0.desktops.iter().any(|one| one == node);
-    Box::pin(async move { desktop })
+    Box::pin(async move { Ok(desktop) })
   }
 
   fn set_role<'a>(&'a self, node: &'a str, role: Option<&'a str>) -> BoxFuture<'a, Result<(), String>> {
@@ -217,7 +221,7 @@ async fn a_place_on_a_one_service_narrows_and_uninstalls_the_old_node() {
 
   placer.run(Verb::Place, "voice", "b", &quiet()).await.unwrap();
 
-  assert_eq!(placer.state().unwrap().nodes_of("voice"), ["b"]);
+  assert_eq!(placer.state().unwrap().unwrap().nodes_of("voice"), ["b"]);
   let asked = stand.asked();
   let at = |call: &str| {
     asked
@@ -234,6 +238,58 @@ async fn a_place_on_a_one_service_narrows_and_uninstalls_the_old_node() {
 }
 
 #[tokio::test]
+async fn a_node_whose_arbiter_does_not_answer_stops_the_occupants_step_naming_the_node() {
+  let dir = tempfile::tempdir().unwrap();
+  standing(dir.path(), &[("voice", &["a"])]);
+  let mut stand = Stand::with(&[("a", Some("voice")), ("b", None)]);
+  stand.unreached = vec!["b".to_owned()];
+  let stand = Arc::new(stand);
+  let placer = placer(&stand, dir.path());
+
+  let stopped = placer.run(Verb::Place, "voice", "b", &quiet()).await.unwrap_err();
+
+  assert_eq!(stopped.step, Some(Step::Occupants));
+  assert!(stopped.why.contains("b did not answer"), "{}", stopped.why);
+  assert_eq!(placer.state().unwrap().unwrap().nodes_of("voice"), ["a"]);
+}
+
+#[tokio::test]
+async fn a_rules_file_that_does_not_read_leaves_the_tiers_last_read_standing() {
+  let dir = tempfile::tempdir().unwrap();
+  standing(dir.path(), &[("voice", &["a"]), ("router", &["b"])]);
+  let stand = Arc::new(Stand::with(&[("a", Some("voice")), ("b", None)]));
+  let mut services = declared();
+  services[1].spread = Spread::Many;
+  let placer = placer_of(&stand, services, dir.path());
+  std::fs::write(
+    dir.path().join("card-rules.yaml"),
+    "occupants:\n  - { name: router, claims: false, tier: 0 }\n  - { name: voice, claims: false, tier: 1 }\n",
+  )
+  .unwrap();
+  placer.run(Verb::Place, "router", "a", &quiet()).await.unwrap();
+  assert_eq!(stand.order("a"), Some("router voice".into()));
+  std::fs::write(dir.path().join("card-rules.yaml"), "occupants: [not: [a map\n").unwrap();
+
+  placer.run(Verb::Place, "voice", "b", &quiet()).await.unwrap();
+
+  assert_eq!(stand.order("b"), Some("router voice".into()));
+}
+
+#[tokio::test]
+async fn rules_that_never_read_stop_the_occupants_step_naming_the_file() {
+  let dir = tempfile::tempdir().unwrap();
+  standing(dir.path(), &[("voice", &["a"])]);
+  let stand = Arc::new(Stand::with(&[("a", Some("voice")), ("b", None)]));
+  let placer = placer(&stand, dir.path());
+  std::fs::write(dir.path().join("card-rules.yaml"), "occupants: [not: [a map\n").unwrap();
+
+  let stopped = placer.run(Verb::Place, "voice", "b", &quiet()).await.unwrap_err();
+
+  assert_eq!(stopped.step, Some(Step::Occupants));
+  assert!(stopped.why.contains("card-rules.yaml"), "{}", stopped.why);
+}
+
+#[tokio::test]
 async fn a_failure_at_install_undoes_the_role_the_occupants_and_the_placement() {
   let dir = tempfile::tempdir().unwrap();
   standing(dir.path(), &[("voice", &["a"])]);
@@ -245,7 +301,7 @@ async fn a_failure_at_install_undoes_the_role_the_occupants_and_the_placement() 
   let stopped = placer.run(Verb::Place, "voice", "b", &quiet()).await.unwrap_err();
 
   assert_eq!(stopped.step, Some(Step::Adapter));
-  assert_eq!(placer.state().unwrap().nodes_of("voice"), ["a"]);
+  assert_eq!(placer.state().unwrap().unwrap().nodes_of("voice"), ["a"]);
   assert_eq!(stand.role("b"), None);
   assert_eq!(stand.order("b"), Some("desktop *".into()));
   assert!(stand.asked().contains(&"voice uninstall b [a]".to_owned()), "{:#?}", stand.asked());
@@ -278,7 +334,7 @@ async fn a_master_restarted_mid_request_undoes_it_from_the_journal() {
   placer(&stand, dir.path()).recover(&quiet()).await;
 
   assert!(stand.asked().contains(&"router uninstall b [a]".to_owned()), "{:#?}", stand.asked());
-  assert_eq!(placer(&stand, dir.path()).state().unwrap().nodes_of("router"), ["a"]);
+  assert_eq!(placer(&stand, dir.path()).state().unwrap().unwrap().nodes_of("router"), ["a"]);
   assert_eq!(stand.order("b"), Some("*".into()));
   assert!(!dir.path().join("services-request.json").exists());
 }
@@ -316,7 +372,7 @@ async fn drift_is_named_and_not_followed() {
   );
   assert_eq!(found.len(), 3, "{found:#?}");
   assert!(stand.asked().iter().all(|call| call.ends_with("placed - []")), "{:#?}", stand.asked());
-  assert_eq!(placer.state().unwrap().nodes_of("voice"), ["a"]);
+  assert_eq!(placer.state().unwrap().unwrap().nodes_of("voice"), ["a"]);
   assert_eq!(placer.board().lock().unwrap().said.len(), 3);
 }
 
@@ -332,7 +388,7 @@ async fn a_node_reserved_for_another_service_is_refused_before_anything_changes(
   assert_eq!(stopped.step, None);
   assert!(stopped.why.contains("reserved for model"), "{}", stopped.why);
   assert!(stand.asked().is_empty(), "{:#?}", stand.asked());
-  assert_eq!(placer.state().unwrap().nodes_of("voice"), ["a"]);
+  assert_eq!(placer.state().unwrap().unwrap().nodes_of("voice"), ["a"]);
 }
 
 fn equals() -> Vec<Declaration> {
@@ -356,7 +412,7 @@ async fn a_service_standing_alone_at_the_same_priority_joins_the_reservation_and
 
   placer.run(Verb::Place, "song", "a", &quiet()).await.unwrap();
 
-  assert_eq!(placer.state().unwrap().nodes_of("song"), ["a"]);
+  assert_eq!(placer.state().unwrap().unwrap().nodes_of("song"), ["a"]);
   assert_eq!(
     (stand.role("a"), stand.order("a")),
     (Some("song+voice".into()), Some("song=voice".into()))
@@ -367,7 +423,7 @@ async fn a_service_standing_alone_at_the_same_priority_joins_the_reservation_and
   assert!(lower.why.contains("reserved for song+voice"), "{}", lower.why);
   let onto_lower = placer.run(Verb::Place, "song", "k", &quiet()).await.unwrap_err();
   assert!(onto_lower.why.contains("reserved for model"), "{}", onto_lower.why);
-  assert_eq!(placer.state().unwrap().nodes_of("song"), ["a"]);
+  assert_eq!(placer.state().unwrap().unwrap().nodes_of("song"), ["a"]);
 }
 
 #[tokio::test]
@@ -386,7 +442,7 @@ async fn a_service_below_every_reserving_one_stands_beneath_them_and_they_are_pl
 
   placer.run(Verb::Place, "router-train", "a", &quiet()).await.unwrap();
 
-  assert_eq!(placer.state().unwrap().nodes_of("router-train"), ["a"]);
+  assert_eq!(placer.state().unwrap().unwrap().nodes_of("router-train"), ["a"]);
   // The cluster shows the ceiling it declares beside it.
   let shown = placer.board().lock().unwrap().services.clone();
   let ceilings: Vec<(&str, Option<u32>)> =
@@ -419,13 +475,13 @@ async fn a_service_standing_alone_joins_a_reservation_beside_one_standing_beneat
   // Alone at the priority of the one standing alone there, and above the one standing beneath it.
   placer.run(Verb::Place, "speaker", "a", &quiet()).await.unwrap();
 
-  assert_eq!(placer.state().unwrap().nodes_of("speaker"), ["a"]);
+  assert_eq!(placer.state().unwrap().unwrap().nodes_of("speaker"), ["a"]);
   assert_eq!(stand.role("a"), Some("speaker+voice+router-train".into()));
   // Alone below the one standing beneath them: refused before anything changes.
   let below = placer.run(Verb::Place, "listener", "a", &quiet()).await.unwrap_err();
   assert_eq!(below.step, None);
   assert!(below.why.contains("reserved for speaker+voice+router-train"), "{}", below.why);
-  assert!(placer.state().unwrap().nodes_of("listener").is_empty());
+  assert!(placer.state().unwrap().unwrap().nodes_of("listener").is_empty());
 }
 
 #[tokio::test]
@@ -439,7 +495,7 @@ async fn each_request_reads_the_declarations_its_hands_give_then() {
   stand.declared.lock().unwrap().push(declaration("extra", 40, Spread::Many, false));
   placer.run(Verb::Place, "extra", "a", &quiet()).await.unwrap();
 
-  assert_eq!(placer.state().unwrap().nodes_of("extra"), ["a"]);
+  assert_eq!(placer.state().unwrap().unwrap().nodes_of("extra"), ["a"]);
   assert!(stand.asked().contains(&"extra install a [a]".to_owned()), "{:#?}", stand.asked());
 }
 
@@ -519,7 +575,7 @@ async fn the_first_start_adopts_what_stands_and_marks_a_disagreement_unsettled()
   assert_eq!(adopted.nodes_of("router"), ["node-c"]);
   assert!(adopted.unsettled.contains_key("model"));
   assert!(!adopted.unsettled.contains_key("voice"));
-  assert_eq!(placer.state(), Some(adopted.clone()));
+  assert_eq!(placer.state().unwrap(), Some(adopted.clone()));
   let refused = placer.run(Verb::Remove, "model", "node-b", &quiet()).await.unwrap_err();
   assert!(refused.why.contains("unsettled"), "{}", refused.why);
 }
@@ -533,7 +589,7 @@ async fn a_remove_takes_the_node_off_and_releases_its_reservation() {
 
   placer.run(Verb::Remove, "model", "node-c", &quiet()).await.unwrap();
 
-  assert_eq!(placer.state().unwrap().nodes_of("model"), ["node-b"]);
+  assert_eq!(placer.state().unwrap().unwrap().nodes_of("model"), ["node-b"]);
   assert!(stand.asked().contains(&"model uninstall node-c [node-b]".to_owned()));
   assert_eq!(stand.role("node-c"), None);
   assert_eq!(stand.order("node-c"), Some("*".into()));

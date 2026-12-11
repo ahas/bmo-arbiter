@@ -6,11 +6,14 @@ pub const RULES: &str = r#"
 occupants:
   - name: tester
     claims: true
+    first: true
+    tier: 0
     seen_by: { tickets: true, containers: tester- }
     ram_free: all
   - name: batch
     claims: true
     first: false
+    tier: 0
     seen_by: { tickets: false, cgroup: batch.service }
     ram_free: 8
     waits_behind_s: 120
@@ -28,6 +31,7 @@ units:
   - unit: "model/*"
     kind: resident
     priority: 50
+    hold: { max_wait_s: 300 }
     group: model/pipeline
     load_s: 2
     unload_s: 0.5
@@ -35,6 +39,7 @@ units:
   - unit: "router/*"
     kind: fill
     priority: 30
+    hold: { max_wait_s: 300 }
     load_s: 17
     unload_s: 1
   - unit: "voice/large"
@@ -43,11 +48,19 @@ units:
     where: { role: model }
     vram_mib: 6000
     hold: { allowed: true, max_wait_s: 60 }
+    load_s: 3
+    unload_s: 3
   - unit: "voice/small"
     priority: 60
     vram_mib: 1500
+    hold: { max_wait_s: 300 }
+    load_s: 1
+    unload_s: 1
   - unit: "voice/big"
     priority: 70
+    hold: { max_wait_s: 300 }
+    load_s: 1
+    unload_s: 1
 rules:
   - when: { desktop: busy }
     evict: node

@@ -748,26 +748,32 @@ sequenceDiagram
   YAML for people, read by the master alone, through a maintained YAML crate. The master reads it again
   whenever it changes and keeps every change it takes up in `placements/card-rules.log`.
 - **Four parts:**
-  - **`occupants`** — the occupants the rules say anything of, each by its `name` and its `tier`
-    (「Tiers」). One with `claims: true` takes the card outright, and says whether it stands `first`, how
-    it is `seen_by` (its `tickets`, a `containers` prefix, and only where neither sees it a unit's
-    `cgroup`, whose processes claim only on the card), the host memory it needs (`ram_free`, GiB or
-    `all`) and how long a ticket of it waits behind the demands that stood before it (`waits_behind_s`);
-    `docs/node-arbiter.md`, 「Claimants」, is what each means. One without says its tier alone.
-    Every node is pushed all of the claimants.
+  - **`occupants`** — the occupants the rules say anything of, each by its `name`, whether it `claims`
+    (required) and its `tier` (「Tiers」). One with `claims: true` takes the card outright, and says whether
+    it stands `first` (required), how it is `seen_by` (its `tickets`, required, a `containers` prefix, and
+    only where neither sees it a unit's `cgroup`, whose processes claim only on the card), its `tier`
+    (required), the host memory it needs (`ram_free`, GiB or `all`) and how long a ticket of it waits behind
+    the demands that stood before it (`waits_behind_s`); `docs/node-arbiter.md`, 「Claimants」, is what each
+    means. One without says its tier alone. Every node is pushed all of the claimants.
   - **`nodes`** — groups of nodes chosen by their row in the node service, never by name: a `select` on
     the row's `role` or its machine (`desktop`), and whether they are one `pool` (cards counted as one);
-    each with the memory every card keeps back for the driver and the CUDA context (`reserve_mib`), where
-    its units go when unloaded (`dump`), the most host memory the dumps may take on one node
+    each with the memory every card keeps back for the driver and the CUDA context (`reserve_mib`,
+    required), where its units go when unloaded (`dump`), the most host memory the dumps may take on one node
     (`ram_max_gib`), and the size in GiB of each node's dump store (`store_gib`, 「The dump store」).
   - **`units`** — each unit, or a pattern of units: its `service`, where it may stand (a `where`
     selector), its `kind` (`resident`, placed and kept on the card until the card is wanted by another;
     `on-demand`, placed when asked for and kept so after; `fill`, placed in what is left), its `priority`
-    among the units of its own service,
-    whether it may be put on hold (`hold`, with `max_wait_s`), its `group` (units that are useless apart,
-    such as one engine's), what it must never share a card with (`apart`), where it goes when unloaded over
-    its group's (`dump`), and its measured `vram_mib`, `load_s` and `unload_s` with the date they were
-    measured.
+    among the units of its own service (`priority`, required),
+    whether it may be put on hold (`hold`, with `max_wait_s`, required), its `group` (units that are useless
+    apart, such as one engine's), what it must never share a card with (`apart`), where it goes when
+    unloaded over its group's (`dump`), its `vram_mib` (a unit with none is held until it is measured), and
+    what moving it costs where its slave has measured none (`load_s` and `unload_s`, required), with the date
+    they were measured (`measured_at`).
+    - **A required key left out refuses the file,** the fault naming the unit, occupant or group and the key;
+      the rules read before stand (`docs/api.md`, 「The rules file」). A unit no entry declares is held, its
+      reason `no declaration gives <unit> its priority`; an occupant on a card whose priority or move times no
+      entry gives is not unloaded, and the same reason names it. A node no `nodes` entry chooses is held as
+      `no declaration gives <node> its reserve_mib`, so an entry that chooses every other node says it.
     - **A `resident` or `on-demand` unit that stands on the card is idle when its holder's turn is not in
       use or gives way to the request; it then makes room for a waiting ticket of its own class as well as
       any other.** A `fill` unit is placed in what is left and gives way only by the default below. This is
@@ -787,7 +793,7 @@ sequenceDiagram
 
 - **An occupant's tier** (`docs/node-arbiter.md`, 「Priority and yielding」) is the one its entry in the
   rules' `occupants` gives; else, for a service, the one its declaration gives; else `2`. A claimant's entry
-  that gives none stands at `0`. The rules are the owner's word and stand over a declaration.
+  says its tier. The rules are the owner's word and stand over a declaration.
 - **The tiers reach every node whole** as its `tiers` part: each claimant, each occupant the rules name and
   each declared service. The desktop, named by neither, stands at `0` on its node; the rules may give it
   another by an entry of its name.

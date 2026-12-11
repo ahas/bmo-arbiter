@@ -108,7 +108,7 @@ data root and reads the deployment's own settings from `~/.config/bmo-arbiter/en
 | Environment | Meaning | Where unset |
 | --- | --- | --- |
 | `BMO_DATA_DIR` | the master's data root, whose `placements/` holds the rules, the placements, the request journal and the unit descriptions | `~/.local/share/bmo/data` |
-| `BMO_CODE_ROOT` | the arbiter's own tree: the `card/` package the install uploads, and the git checkout whose commit the version it carries names | `BMO_DEPLOY_DIR` where it names an arbiter tree, else the deploy link beside the binary where it stands in a release, else the tree the binary stands in |
+| `BMO_CODE_ROOT` | the arbiter's own tree: the `card/` package the install uploads, and the git checkout whose commit the version it carries names | `BMO_DEPLOY_DIR` where it names an arbiter tree, else the deploy link beside the binary where it stands in a release, else the tree the binary stands in; where the binary's place cannot be read, the command ends naming `--code-root` |
 | `BMO_DEPLOY_DIR` | the deploy link of the arbiter's own release, read afresh each time. The same shell variable names the release of whatever unit started the shell, so a value under which no `card/` package stands is another unit's tree and is passed by, the rules after it standing | none |
 | `CARD_DECLARATIONS` | the declaration roots, separated by `:` (「Declarations」) | no root, so no service is declared |
 | `CARD_NODE_URL` | the base address of the node service (「The node service」) | none; every verb that reaches a node ends with an error naming the setting |
@@ -242,6 +242,9 @@ it. Any other method and path is answered `404` `no-route`.
 - **A node the master does not reach** answers `connected` false, its last reading beside it where it has
   one, and why in `error`; a node never read since the master started has none.
 - **No process, pid or person's name stands in the reading:** it names services and units alone.
+- **The tool `bmo/gpu`** reads the master's address (`CARD_MASTER_URL`, required) and token
+  (`CARD_MASTER_TOKEN`) from `~/.config/bmo-arbiter/env` alone; it answers a refusal naming `HOME`, the file
+  or `CARD_MASTER_URL` where one is missing.
 
 ### Placements
 
@@ -577,9 +580,13 @@ The node arbiter reads the occupants and rules files again within a second of a 
 - **`placements/card-rules.yaml`** in the master's data root, YAML, written by a person or by whoever
   keeps the deployment and read by the master alone, again whenever it changes. Its four parts —
   `occupants`, `nodes`, `units`, `rules` — are `docs/placement.md`, 「The rules」. An `occupants` entry is
-  `name` and `tier` (a number, zero or more), and with `claims: true` also `first`, `seen_by`,
-  `ram_free` and `waits_behind_s` (seconds, zero or more); one without `claims: true` holds no other key. A file that does not read leaves the last one
-  read standing and is said in `master.rulesError`.
+  `name`, `claims` (required, `true` or `false`) and `tier` (a number, zero or more; required with
+  `claims: true`, else `2` where absent), and with `claims: true` also `first` and `seen_by.tickets`
+  (required), `seen_by`'s other keys, `ram_free` and `waits_behind_s` (seconds, zero or more; `600` where
+  absent); one without `claims: true` holds no other key. A `nodes` entry says its `reserve_mib` (required),
+  and a `units` entry its `priority`, `hold.max_wait_s`, `load_s` and `unload_s` (all required, a number of
+  zero or more); a file that leaves one out is refused, the fault naming the unit or occupant and the key.
+  A file that does not read leaves the last one read standing and is said in `master.rulesError`.
 - **`placements/card-rules.log`** — one line for every change of the file the master takes up and every
   push: the time, the file's hash, and what changed or where it went.
 - **Beside them,** the master alone writes `placements/services.json` (each service's nodes in order),
@@ -689,6 +696,7 @@ carried.
   | `rules-read` | the rules file was read again |
   | `rules-absent` | no rules file stands, so the default places the units |
   | `rules-unreadable` | the rules file does not read, so the rules read before stand |
+  | `placements-unreadable` | `placements/services.json` exists and does not read, so the round that needs it waits; the text carries the file and why |
   | `description-unreadable` | a unit description in the store does not read |
   | `ticket-held` | a ticket is held; the text carries its reason |
   | `units-unloaded` | units were unloaded to make room for a ticket |

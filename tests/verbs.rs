@@ -62,7 +62,7 @@ fn a_check_refuses_a_unit_no_card_it_may_stand_on_holds() {
   assert!(misfits(&rules, &cards).is_empty());
 
   let near_full = format!(
-    "{}  - unit: \"coder/stage\"\n    where: {{ role: coder }}\n    vram_mib: 11982\n",
+    "{}  - unit: \"coder/stage\"\n    priority: 50\n    hold: {{ max_wait_s: 300 }}\n    load_s: 1\n    unload_s: 1\n    where: {{ role: coder }}\n    vram_mib: 11982\n",
     RULES.split("rules:\n").next().unwrap()
   );
   assert!(misfits(&parse_rules(&near_full, RULES_FILE).unwrap(), &cards).is_empty());
@@ -111,31 +111,41 @@ fn a_binary_in_a_release_reads_the_deploy_link_and_any_other_reads_its_own_tree(
   let empty = top.path().join("empty-named");
   let blank = std::path::PathBuf::new();
   let exe_in = |tree: &Path| tree.join("bin").join("bmo-arbiter");
+  let root = |deploy: Option<std::path::PathBuf>, exe: Option<&Path>, link: &Path| {
+    code_root(deploy, exe, link).unwrap()
+  };
 
-  assert_eq!(code_root(None, Some(&exe_in(&releases.join("old"))), &link), link);
-  assert_eq!(code_root(None, Some(&exe_in(&releases.join("live"))), &link), link);
-  assert_eq!(code_root(None, Some(&exe_in(&dev)), &link), dev);
-  assert_eq!(code_root(Some(dev.clone()), Some(&exe_in(&releases.join("old"))), &link), dev);
+  assert_eq!(root(None, Some(&exe_in(&releases.join("old"))), &link), link);
+  assert_eq!(root(None, Some(&exe_in(&releases.join("live"))), &link), link);
+  assert_eq!(root(None, Some(&exe_in(&dev)), &link), dev);
+  assert_eq!(root(Some(dev.clone()), Some(&exe_in(&releases.join("old"))), &link), dev);
   assert_eq!(
-    code_root(None, Some(&exe_in(&releases.join("old"))), &top.path().join("no-link")),
+    root(None, Some(&exe_in(&releases.join("old"))), &top.path().join("no-link")),
     releases.join("old")
   );
   // A deploy dir naming another unit's release, or nothing at all, is passed by.
   assert_eq!(
-    code_root(Some(foreign), Some(&exe_in(&releases.join("old"))), &link),
+    root(Some(foreign), Some(&exe_in(&releases.join("old"))), &link),
     link,
     "a tree holding no card package gives its place to the deploy link"
   );
   assert_eq!(
-    code_root(Some(empty), Some(&exe_in(&releases.join("old"))), &link),
+    root(Some(empty), Some(&exe_in(&releases.join("old"))), &link),
     link,
     "a deploy dir that does not stand is passed by too"
   );
   assert_eq!(
-    code_root(Some(blank), Some(&exe_in(&releases.join("old"))), &link),
+    root(Some(blank), Some(&exe_in(&releases.join("old"))), &link),
     link,
     "a deploy dir named empty is passed by"
   );
+}
+
+#[test]
+fn a_binary_whose_place_is_not_known_stops_the_verb_naming_the_code_root_flag() {
+  let top = tempfile::tempdir().unwrap();
+  let fault = code_root(None, None, &top.path().join("deploy")).unwrap_err();
+  assert!(fault.contains("--code-root"), "{fault}");
 }
 
 #[test]
