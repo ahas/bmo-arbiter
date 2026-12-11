@@ -3,6 +3,7 @@
 //! its API, placing the services, the node arbiter's install, and the verbs that check the rules and push
 //! them.
 
+pub mod admission;
 pub mod client;
 pub mod demands;
 pub mod hands;

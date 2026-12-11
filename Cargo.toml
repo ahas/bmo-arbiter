@@ -49,6 +49,8 @@ axum.workspace = true
 # node service it calls.
 bmo-app-transport = { workspace = true, features = ["serve"] }
 bmo-arbiter-client = { path = "crates/client" }
+# The account service's client: the relations this master declares and the keys of the units that call it.
+bmo-chain = { path = "../../base/chat/chain" }
 bmo-arbiter-plugin = { path = "crates/plugin" }
 # The node service's published client, at the version this repository is built against (docs/api.md,
 # 「The node service」).

@@ -1,0 +1,160 @@
+//! Who may call the master's routes (docs/api.md, 「Who may call」): the master's own token, which every route
+//! has taken until now, and the key of a unit, whose relation the account service answers. Where the master's
+//! own lines give a route to everyone, it is opened from them with no one asked.
+
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::time::Duration;
+
+use axum::http::{HeaderMap, Method, header};
+use bmo_chain::{Chain, Designed, identity_key, opens_to_anyone, read_designed};
+
+/// The namespace of the master's objects and of its key.
+pub const NAMESPACE: &str = "arbiter";
+
+/// The relations the master's design holds, compiled in.
+const RELATIONS: &str = include_str!("../relations.toml");
+
+/// The account service's address, and the file its token stands in.
+pub const ACCOUNT_URL: &str = "CARD_ACCOUNT_URL";
+pub const ACCOUNT_TOKEN_FILE: &str = "CARD_ACCOUNT_TOKEN_FILE";
+
+// How long one call to the account service waits, and how long a declaration waits before it asks again.
+const ASK_WAIT: Duration = Duration::from_secs(10);
+const DECLARE_PAUSE: Duration = Duration::from_secs(5);
+
+/// The relations of the master's `relations.toml`.
+pub fn designed() -> Result<Vec<Designed>, String> {
+  read_designed(RELATIONS)
+}
+
+/// The account service the master declares to and asks, or none where none is named.
+#[derive(Clone)]
+pub struct Account {
+  chain: Chain,
+}
+
+impl Account {
+  pub fn new(address: &str, token: &str) -> Self {
+    let chain = Chain::new(address, token, NAMESPACE, ASK_WAIT).with_road(bmo_app_transport::apply);
+    Self { chain }
+  }
+
+  /// The account service `CARD_ACCOUNT_URL` names, asked with the token the file `CARD_ACCOUNT_TOKEN_FILE`
+  /// holds; none where no address is named, and an error where one is and its token cannot be read.
+  pub fn from_env() -> Result<Option<Self>, String> {
+    let address = std::env::var(ACCOUNT_URL).unwrap_or_default();
+    if address.trim().is_empty() {
+      return Ok(None);
+    }
+    let file = std::env::var(ACCOUNT_TOKEN_FILE).unwrap_or_default();
+    if file.trim().is_empty() {
+      return Err(format!("{ACCOUNT_URL} is set and {ACCOUNT_TOKEN_FILE} names no token file"));
+    }
+    let token = std::fs::read_to_string(file.trim())
+      .map_err(|fault| format!("the account service's token {} is not read: {fault}", file.trim()))?;
+    if token.trim().is_empty() {
+      return Err(format!("the account service's token {} is empty", file.trim()));
+    }
+    Ok(Some(Self::new(address.trim(), token.trim())))
+  }
+
+  /// The master's declaration made in the background: its key read from the data root, the relations sent
+  /// as soon as the account service answers, and a refusal said once, after which it is not asked again.
+  /// The master's start waits for none of it.
+  pub fn declare_in_background(&self, data_root: PathBuf) {
+    let chain = self.chain.clone();
+    tokio::spawn(async move {
+      let relations = match designed() {
+        Ok(relations) => relations,
+        Err(fault) => return eprintln!("bmo-arbiter: {fault}; no relation is declared"),
+      };
+      let key = match identity_key(&data_root, NAMESPACE) {
+        Ok(key) => key,
+        Err(fault) => return eprintln!("bmo-arbiter: {fault}; no relation is declared"),
+      };
+      match chain.declare_when_answered(&key, &relations, DECLARE_PAUSE).await {
+        Ok(()) => println!("bmo-arbiter: {} relations declared to the account service", relations.len()),
+        Err(fault) => eprintln!("bmo-arbiter: the relations were not declared: {fault}"),
+      }
+    });
+  }
+}
+
+/// What a route asks of the caller: a relation on an object of the master's namespace.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Need {
+  pub relation: &'static str,
+  pub object: &'static str,
+}
+
+/// What a route needs: a read the `viewer` relation and any other method `editor`, on the object of the
+/// kind the path names. A path no route answers asks as a read of the cluster does.
+pub fn need_of(method: &Method, path: &str) -> Need {
+  let relation = if method == Method::GET || method == Method::HEAD { "viewer" } else { "editor" };
+  let object = match path.trim_start_matches('/').split('/').next().unwrap_or_default() {
+    "health" => "arbiter/health:root",
+    "placements" => "arbiter/placement:all",
+    "demands" => "arbiter/demand:all",
+    "descriptions" => "arbiter/description:all",
+    _ => "arbiter/cluster:all",
+  };
+  Need { relation, object }
+}
+
+/// Why a call is not admitted.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Denial {
+  /// No credential, or one the master's own token or no account service can account for: 401.
+  Unauthorized,
+  /// A key the account service does not know, or one that does not hold the relation: 403.
+  Forbidden,
+  /// The account service did not answer, so nothing is allowed: 503.
+  Unchecked(String),
+}
+
+/// Who may call: the master's token where one is set, an account service where one is named, and the master's
+/// own lines.
+#[derive(Clone)]
+pub struct Admission {
+  token: Option<Arc<str>>,
+  account: Option<Account>,
+  designed: Arc<Vec<Designed>>,
+}
+
+impl Admission {
+  pub fn new(token: Option<&str>, account: Option<Account>, designed: Vec<Designed>) -> Self {
+    Self {
+      token: token.map(Arc::from),
+      account,
+      designed: Arc::new(designed),
+    }
+  }
+
+  /// Whether the call is admitted. A master with no token and no account service takes every call, as it
+  /// does where it stands on its loopback alone.
+  pub async fn admit(&self, headers: &HeaderMap, need: Need) -> Result<(), Denial> {
+    if opens_to_anyone(&self.designed, need.relation, need.object) {
+      return Ok(());
+    }
+    if self.token.is_none() && self.account.is_none() {
+      return Ok(());
+    }
+    let given = headers
+      .get(header::AUTHORIZATION)
+      .and_then(|value| value.to_str().ok())
+      .and_then(|value| value.strip_prefix("Bearer "))
+      .ok_or(Denial::Unauthorized)?;
+    if self.token.as_deref() == Some(given) {
+      return Ok(());
+    }
+    let Some(account) = &self.account else {
+      return Err(Denial::Unauthorized);
+    };
+    match account.chain.check_caller(given, need.relation, need.object, None).await {
+      Ok(verdict) if verdict.holds => Ok(()),
+      Ok(_) => Err(Denial::Forbidden),
+      Err(fault) => Err(Denial::Unchecked(fault)),
+    }
+  }
+}

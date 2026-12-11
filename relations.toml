@@ -1,0 +1,117 @@
+# What the master's design allows, as relations (bmo-chat's docs/chain.md, 「The relations a unit designs」). The master
+# declares them to the account service as it starts, under its own key; docs/api.md, 「Who may call」 says which route
+# asks which object. A read asks `viewer`, a write `editor`.
+
+# Open to everyone: the health route.
+[[relation]]
+subject = "public:anyone"
+relation = "viewer"
+object = "arbiter/health:root"
+why = "Anyone reads the master's health, as a machine's own check does before it has a key."
+
+# The console's board reads the cluster and its event stream.
+[[relation]]
+subject = "service:web"
+relation = "viewer"
+object = "arbiter/cluster:*"
+why = "The console draws the cards board from the cluster and follows its events."
+
+# Agency's processes: the harness plugin's tools place and remove services, ask for cards and read the cluster.
+[[relation]]
+subject = "service:agency"
+relation = "viewer"
+object = "arbiter/cluster:*"
+why = "The harness plugin reads the cluster, the usage and the events, and a supervisor's own runs read the cards."
+
+[[relation]]
+subject = "service:agency"
+relation = "viewer"
+object = "arbiter/demand:*"
+why = "Agency reads the demands it holds on a card."
+
+[[relation]]
+subject = "service:agency"
+relation = "editor"
+object = "arbiter/demand:*"
+why = "Agency asks for a card for a local model's run and gives it back."
+
+[[relation]]
+subject = "service:agency"
+relation = "viewer"
+object = "arbiter/placement:*"
+why = "The harness plugin reads a placement's lines."
+
+[[relation]]
+subject = "service:agency"
+relation = "editor"
+object = "arbiter/placement:*"
+why = "The harness plugin asks the master to place a service on a node or take it off."
+
+# The units that speak or paint on a card ask the master for it.
+[[relation]]
+subject = "service:voice"
+relation = "viewer"
+object = "arbiter/demand:*"
+why = "The voice reads the demands it holds for its syntheses."
+
+[[relation]]
+subject = "service:voice"
+relation = "editor"
+object = "arbiter/demand:*"
+why = "The voice asks for the card every synthesis is spoken on and gives it back."
+
+[[relation]]
+subject = "service:paint"
+relation = "viewer"
+object = "arbiter/demand:*"
+why = "Paint reads the demands it holds for its generations."
+
+[[relation]]
+subject = "service:paint"
+relation = "editor"
+object = "arbiter/demand:*"
+why = "Paint asks for the card a generation runs on and gives it back."
+
+[[relation]]
+subject = "service:song"
+relation = "viewer"
+object = "arbiter/demand:*"
+why = "The song service reads the demands it holds for its generations."
+
+[[relation]]
+subject = "service:song"
+relation = "editor"
+object = "arbiter/demand:*"
+why = "The song service asks for the card a generation runs on and gives it back."
+
+[[relation]]
+subject = "service:ear"
+relation = "viewer"
+object = "arbiter/demand:*"
+why = "The ear reads the demands it holds for its transcriptions."
+
+[[relation]]
+subject = "service:ear"
+relation = "editor"
+object = "arbiter/demand:*"
+why = "The ear asks for the card a transcription runs on and gives it back."
+
+# The hosted tool bmo/gpu reads the usage of every card.
+[[relation]]
+subject = "service:pocket"
+relation = "viewer"
+object = "arbiter/cluster:*"
+why = "The tool host runs bmo/gpu, which reads the usage of every card."
+
+# No relation: the calls of the master that are not between two principals of the account service, or whose relation
+# the callee's own declaration holds.
+# no relation: the master's calls to the node service (the node list, a node's connection, a node's role) are granted by the node service's own declaration, `service:arbiter` on its objects.
+# no relation: the master runs a command on a hub node as the agent the node row names and on an ssh node as the row's user; that is the node's own login, no call to a unit.
+# no relation: the master drives each node arbiter through the node's shell on its loopback, and every process of a node asks the node arbiter there; the node arbiter's routes are the node's loopback alone.
+# no relation: a borrowing engine's head holds a card with the lend key set by hand in the node's lend file, a key of the node arbiter and no call to an account.
+# no relation: the master's standing line in every agent's brain is declared by the brain's holder verb at deploy, the brain's own.
+# no relation: the tool bmo/gpu is registered with the tool host with a capability list (`room.tools`), which the tool host keeps.
+# no relation: the operator's `place`, `remove`, `install`, `lend` and rules verbs run on the deploying account's own machine, with its settings file and its shell.
+# no relation: the rules file `placements/card-rules.yaml` and the declaration roots are files the deploying account keeps, which the master reads.
+# no relation: the master calls a service's adapter and the services' hooks as processes on the machine, and a strata engine key is strata's.
+# no relation: the services that hand a description of their units in (`PUT /descriptions/<service>`) are not named by the master, which knows no service; each takes the master's token until the deployment gives its unit editor on `arbiter/description:*`.

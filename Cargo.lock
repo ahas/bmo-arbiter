@@ -270,6 +270,7 @@ dependencies = [
  "bmo-app-transport",
  "bmo-arbiter-client",
  "bmo-arbiter-plugin",
+ "bmo-chain",
  "bmo-node-client",
  "chrono",
  "clap",
@@ -314,6 +315,17 @@ dependencies = [
  "schemars",
  "serde",
  "serde_json",
+]
+
+[[package]]
+name = "bmo-chain"
+version = "0.0.0"
+dependencies = [
+ "reqwest",
+ "serde",
+ "serde_json",
+ "tokio",
+ "toml",
 ]
 
 [[package]]

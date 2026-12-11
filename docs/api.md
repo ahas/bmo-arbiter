@@ -48,7 +48,8 @@ Both programs answer every HTTP route in the common wire format of bmo (bmo-chat
 | Status | Code | When |
 | --- | --- | --- |
 | 400 | `bad-request` | the body, the query or a key in the path is not the shape the route takes; the error names what is wrong |
-| 401 | `unauthorized` | the master's token is missing or wrong |
+| 401 | `unauthorized` | the master's token or a unit's key is missing or wrong |
+| 403 | `forbidden` | the key is no unit's the account service knows, or its unit holds no relation to the route |
 | 404 | `no-route` | no route answers this method and path |
 | 404 | `not-found` | nothing stands at the key the path names: no placement, ticket or card unit of that id or name |
 | 409 | `conflict` | the member's state does not allow the change: an unload that left the unit on the card, a restore that found no room, a rest ended by a change |
@@ -57,7 +58,7 @@ Both programs answer every HTTP route in the common wire format of bmo (bmo-chat
 | 422 | `bad-field` | a field breaks a rule of its own: a description's unit not of its service, or a detail that does not read; the error names it |
 | 422 | `no-place` | a ticket for a service with no place among the node's occupants |
 | 500 | `failed` | the program failed; the error is the failure as a sentence |
-| 503 | `not-ready` | the node arbiter is starting and moves no unit yet |
+| 503 | `not-ready` | the node arbiter is starting and moves no unit yet, or the master cannot ask the account service whom a key belongs to |
 
 ## The clients and the harness plugin
 
@@ -112,8 +113,10 @@ data root and reads the deployment's own settings from `~/.config/bmo-arbiter/en
 | `BMO_DEPLOY_DIR` | the deploy link of the arbiter's own release, read afresh each time. The same shell variable names the release of whatever unit started the shell, so a value under which no `card/` package stands is another unit's tree and is passed by, the rules after it standing | none |
 | `CARD_DECLARATIONS` | the declaration roots, separated by `:` (「Declarations」) | no root, so no service is declared |
 | `CARD_NODE_URL` | the base address of the node service (「The node service」) | none; every verb that reaches a node ends with an error naming the setting |
-| `CARD_NODE_TOKEN` | the node service's bearer token | empty |
-| `CARD_MASTER_TOKEN` | the bearer token every route of the master takes; the MCP server and the command's `place` and `remove` send it | none: the master answers on its loopback without one |
+| `CARD_NODE_TOKEN` | the node service's bearer token, sent where no account service is named; where one is, the master's own key is sent | empty |
+| `CARD_MASTER_TOKEN` | the bearer token every route of the master takes but the health; the MCP server and the command's `place` and `remove` send it | none: where no account service is named either, the master answers on its loopback without one |
+| `CARD_ACCOUNT_URL` | the account service's address, which the master declares its relations to and asks whom a key belongs to (「Who may call」) | none: the master declares nothing and takes no key |
+| `CARD_ACCOUNT_TOKEN_FILE` | the file holding the account service's bearer token, required where `CARD_ACCOUNT_URL` is set | none |
 | `CARD_RIVAL_UNITS` | user units, separated by spaces, that keep a card lock by rules of their own: `install` refuses a node where one is active, and `lend` stops, disables and removes them | none |
 | `BMO_BUN` | the Bun binary a hub console command, and an adapter command whose first word is `bun`, run with | `~/.bun/bin/bun` where it stands, else `bun` |
 | `BMO_HUB_CONSOLE` | the console script that reaches a node of the hub kind (「Node shells」) | none; such a node is not reached, and the error names the setting |
@@ -163,9 +166,26 @@ is missing. To each owner it starts it hands `GGML_CUDA_EVICTABLE` and `GGML_CUD
 
 ## What the master serves
 
-HTTP on `127.0.0.1:<CARD_MASTER_PORT>`, loopback alone. Where `CARD_MASTER_TOKEN` is set, every route
-takes `Authorization: Bearer <token>`, `GET /health` among them, and answers `401` `unauthorized` without
-it. Any other method and path is answered `404` `no-route`.
+HTTP on `127.0.0.1:<CARD_MASTER_PORT>`, loopback alone. Any other method and path is answered `404`
+`no-route`.
+
+### Who may call
+
+- **A route takes `Authorization: Bearer <credential>`,** the master's own token `CARD_MASTER_TOKEN` where one
+  is set, or the key of a unit where an account service is named. Without a credential the answer is `401`
+  `unauthorized`; a key whose unit holds no relation to the route, or that no unit owns, is `403`
+  `forbidden`; an account service that does not answer lets nothing through, `503` `not-ready`. A master
+  with no token and no account service takes every call.
+- **The relations are the master's design,** declared in `relations.toml` at the repository root, which the
+  binary carries. The master reads its own key from the data root (`env/identity/arbiter.token`) and declares
+  the file to the account service in the background as it starts, asking again until the service answers;
+  a refusal is said once.
+- **A read asks `viewer`, a write `editor`, on the object of the kind the path names:** `arbiter/cluster:*` for
+  `/cluster`, `/usage` and `/events`, `arbiter/placement:*`, `arbiter/demand:*` and `arbiter/description:*`
+  for their routes, and `arbiter/health:root` for `/health`, which the master's own lines give to
+  everyone, so the health route answers with no credential.
+- **The master asks the node service with its own key** where an account service is named, else with
+  `CARD_NODE_TOKEN`.
 
 ### Health
 

@@ -31,7 +31,8 @@ what = "Reads a declaration root's git index for the services' card declarations
 name = "arbiter.master"
 number = 7440
 
-# The bearer every route of the master takes, the console's and the voice's calls among them.
+# The bearer every route of the master takes but the health. The units call under their own keys where the account
+# service names them in the master's relations (relations.toml); the token stands for the callers that have none yet.
 [[token]]
 name = "arbiter.master"
 file = "env/arbiter.token"
@@ -47,6 +48,8 @@ CARD_MASTER_PORT={{port.arbiter.master}}
 CARD_MASTER_TOKEN={{token.arbiter.master}}
 CARD_NODE_URL=http://127.0.0.1:{{port.node.server}}
 CARD_NODE_TOKEN={{token.node.service}}
+CARD_ACCOUNT_URL={{value.web.address}}
+CARD_ACCOUNT_TOKEN_FILE={{data_root}}/env/web.token
 BMO_HUB_CONSOLE={{checkout.jake}}/src/console/main.ts
 """
 
