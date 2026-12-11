@@ -361,14 +361,14 @@ async fn a_placement_is_answered_as_queued_and_followed_on_the_member_and_the_st
 }
 
 #[tokio::test]
-async fn a_master_with_a_token_answers_every_route_only_to_a_caller_holding_it() {
+async fn a_master_with_a_token_answers_every_route_but_the_health_only_to_a_caller_holding_it() {
   let world = World::new(json!({ "a": "model" }), &[("a", slave(json!({})))])
     .with_token("secret")
     .start();
-  for path in ["/health", "/cluster"] {
-    let (status, said) = asked(&world, Method::GET, path, None).await;
-    assert_eq!((status, said["code"].as_str()), (401, Some("unauthorized")), "{path}");
-  }
+  let (status, said) = asked(&world, Method::GET, "/cluster", None).await;
+  assert_eq!((status, said["code"].as_str()), (401, Some("unauthorized")));
+  let (status, said) = asked(&world, Method::GET, "/health", None).await;
+  assert_eq!((status, said["ready"].as_bool()), (200, Some(true)));
   let held = reqwest::Client::new()
     .get(format!("{}/cluster", world.base()))
     .bearer_auth("secret")

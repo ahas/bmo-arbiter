@@ -8,6 +8,7 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 use std::sync::{Arc, Mutex};
 
+use bmo_arbiter::admission::Account;
 use bmo_arbiter::client::ask_master;
 use bmo_arbiter::hands::LiveHands;
 use bmo_arbiter::install::{
@@ -155,7 +156,8 @@ async fn shell(roots: &Roots, node: &str) -> Result<NodeShell, String> {
 
 /// The master standing, or read once.
 async fn stand(roots: Roots, once_only: bool) -> Result<(), String> {
-  let settings = Settings::from_env();
+  let mut settings = Settings::from_env();
+  settings.account = Account::from_env()?;
   if let Err(why) = &roots.registry {
     eprintln!("bmo-arbiter: {why}; no node is read");
   }
@@ -171,6 +173,9 @@ async fn stand(roots: Roots, once_only: bool) -> Result<(), String> {
   if once_only {
     println!("{}", once(master).await);
     return Ok(());
+  }
+  if let Some(account) = &settings.account {
+    account.declare_in_background(roots.data_root.clone());
   }
   let placer =
     Placer::new(hands, &roots.data_root.join("placements"), Arc::new(Mutex::new(Board::default())));
@@ -353,11 +358,12 @@ async fn main() -> ExitCode {
       return ExitCode::FAILURE;
     }
   };
+  let data_root = cli.data_root.unwrap_or_else(own_data_root);
   let roots = Roots {
-    data_root: cli.data_root.unwrap_or_else(own_data_root),
+    registry: NodeRegistry::from_env(&data_root),
+    data_root,
     code_root,
     declaration_roots: declaration_roots_from_env(),
-    registry: NodeRegistry::from_env(),
   };
   let ran = match cli.verb {
     None => stand(roots, cli.once).await.map(|()| true),

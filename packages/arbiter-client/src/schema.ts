@@ -667,7 +667,7 @@ export interface components {
          * @description Why a request was not answered with its route's own answer.
          * @enum {string}
          */
-        ErrorCode: "bad-request" | "unauthorized" | "no-route" | "not-found" | "conflict" | "gone" | "name-rule" | "bad-field" | "no-place" | "failed" | "not-ready";
+        ErrorCode: "bad-request" | "unauthorized" | "forbidden" | "no-route" | "not-found" | "conflict" | "gone" | "name-rule" | "bad-field" | "no-place" | "failed" | "not-ready";
         /** @description One event as the stream carries it. */
         Event: {
             /**
@@ -1182,6 +1182,15 @@ export interface components {
                 "application/json": components["schemas"]["Error"];
             };
         };
+        /** @description `forbidden`: the key is no unit's the account service knows, or its unit holds no relation to the route */
+        Forbidden: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["Error"];
+            };
+        };
         /** @description `gone`: an event stream resumed from before the window the master keeps */
         Gone: {
             headers: {
@@ -1227,7 +1236,7 @@ export interface components {
                 "application/json": components["schemas"]["Error"];
             };
         };
-        /** @description `not-ready`: the node arbiter is starting and moves no unit yet */
+        /** @description `not-ready`: the node arbiter is starting and moves no unit yet, or the master cannot ask the account service whom a key belongs to */
         NotReady: {
             headers: {
                 [name: string]: unknown;
@@ -1236,7 +1245,7 @@ export interface components {
                 "application/json": components["schemas"]["Error"];
             };
         };
-        /** @description `unauthorized`: the master's token is missing or wrong */
+        /** @description `unauthorized`: the master's token or a unit's key is missing or wrong */
         Unauthorized: {
             headers: {
                 [name: string]: unknown;
@@ -1372,6 +1381,8 @@ export interface operations {
                 };
             };
             401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            503: components["responses"]["NotReady"];
         };
     };
     listDemands: {
@@ -1393,6 +1404,8 @@ export interface operations {
                 };
             };
             401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            503: components["responses"]["NotReady"];
         };
     };
     createDemands: {
@@ -1430,8 +1443,10 @@ export interface operations {
             };
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             422: components["responses"]["NoPlace"];
+            503: components["responses"]["NotReady"];
         };
     };
     getDemand: {
@@ -1465,7 +1480,9 @@ export interface operations {
             };
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+            503: components["responses"]["NotReady"];
         };
     };
     deleteDemand: {
@@ -1488,7 +1505,9 @@ export interface operations {
                 content?: never;
             };
             401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+            503: components["responses"]["NotReady"];
         };
     };
     putDescription: {
@@ -1527,6 +1546,7 @@ export interface operations {
             };
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
             /**
              * @description - `name-rule`: a service's name is not lower-case letters, digits and hyphens
              *     - `bad-field`: a field breaks a rule of its own: a description's unit not of its service, or a detail that does not read; the error names it
@@ -1540,6 +1560,7 @@ export interface operations {
                 };
             };
             500: components["responses"]["Failed"];
+            503: components["responses"]["NotReady"];
         };
     };
     streamEvents: {
@@ -1573,7 +1594,9 @@ export interface operations {
             };
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
             410: components["responses"]["Gone"];
+            503: components["responses"]["NotReady"];
         };
     };
     getHealth: {
@@ -1595,6 +1618,8 @@ export interface operations {
                 };
             };
             401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            503: components["responses"]["NotReady"];
         };
     };
     createPlacements: {
@@ -1621,6 +1646,8 @@ export interface operations {
             };
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            503: components["responses"]["NotReady"];
         };
     };
     getPlacement: {
@@ -1645,7 +1672,9 @@ export interface operations {
                 };
             };
             401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+            503: components["responses"]["NotReady"];
         };
     };
     createTickets: {
@@ -1793,6 +1822,8 @@ export interface operations {
                 };
             };
             401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            503: components["responses"]["NotReady"];
         };
     };
 }

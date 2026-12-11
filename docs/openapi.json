@@ -41,6 +41,16 @@
         },
         "description": "`failed`: the program failed; the error is the failure as a sentence"
       },
+      "Forbidden": {
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        },
+        "description": "`forbidden`: the key is no unit's the account service knows, or its unit holds no relation to the route"
+      },
       "Gone": {
         "content": {
           "application/json": {
@@ -99,7 +109,7 @@
             }
           }
         },
-        "description": "`not-ready`: the node arbiter is starting and moves no unit yet"
+        "description": "`not-ready`: the node arbiter is starting and moves no unit yet, or the master cannot ask the account service whom a key belongs to"
       },
       "Unauthorized": {
         "content": {
@@ -109,7 +119,7 @@
             }
           }
         },
-        "description": "`unauthorized`: the master's token is missing or wrong"
+        "description": "`unauthorized`: the master's token or a unit's key is missing or wrong"
       }
     },
     "schemas": {
@@ -1426,6 +1436,7 @@
         "enum": [
           "bad-request",
           "unauthorized",
+          "forbidden",
           "no-route",
           "not-found",
           "conflict",
@@ -2949,6 +2960,12 @@
           },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "503": {
+            "$ref": "#/components/responses/NotReady"
           }
         },
         "summary": "The whole picture: groups, nodes, cards, units, queues, declarations.",
@@ -2973,6 +2990,12 @@
           },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "503": {
+            "$ref": "#/components/responses/NotReady"
           }
         },
         "summary": "Every demand the master holds, in the line's order.",
@@ -3028,11 +3051,17 @@
           "401": {
             "$ref": "#/components/responses/Unauthorized"
           },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
           "404": {
             "$ref": "#/components/responses/NotFound"
           },
           "422": {
             "$ref": "#/components/responses/NoPlace"
+          },
+          "503": {
+            "$ref": "#/components/responses/NotReady"
           }
         },
         "summary": "Ask for cards of a service; the master decides which node answers each. 201 with every card granted, 202 while any waits.",
@@ -3063,8 +3092,14 @@
           "401": {
             "$ref": "#/components/responses/Unauthorized"
           },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
           "404": {
             "$ref": "#/components/responses/NotFound"
+          },
+          "503": {
+            "$ref": "#/components/responses/NotReady"
           }
         },
         "summary": "Give a demand back, every card of it.",
@@ -3123,8 +3158,14 @@
           "401": {
             "$ref": "#/components/responses/Unauthorized"
           },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
           "404": {
             "$ref": "#/components/responses/NotFound"
+          },
+          "503": {
+            "$ref": "#/components/responses/NotReady"
           }
         },
         "summary": "A demand as it stands, holding the answer open with waitMs while it waits, or in any state with watch; never dropped for it.",
@@ -3184,6 +3225,9 @@
           "401": {
             "$ref": "#/components/responses/Unauthorized"
           },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
           "422": {
             "content": {
               "application/json": {
@@ -3196,6 +3240,9 @@
           },
           "500": {
             "$ref": "#/components/responses/Failed"
+          },
+          "503": {
+            "$ref": "#/components/responses/NotReady"
           }
         },
         "summary": "What a service says of its units, replacing what it said before.",
@@ -3261,8 +3308,14 @@
           "401": {
             "$ref": "#/components/responses/Unauthorized"
           },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
           "410": {
             "$ref": "#/components/responses/Gone"
+          },
+          "503": {
+            "$ref": "#/components/responses/NotReady"
           }
         },
         "summary": "The master's stream: the cluster as it changes, and placement progress, resumed with `Last-Event-ID` or `after`.",
@@ -3287,6 +3340,12 @@
           },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "503": {
+            "$ref": "#/components/responses/NotReady"
           }
         },
         "security": [
@@ -3331,6 +3390,12 @@
           },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "503": {
+            "$ref": "#/components/responses/NotReady"
           }
         },
         "summary": "Ask a unit placed on or removed from a node; progress lines follow on the member and the stream.",
@@ -3368,8 +3433,14 @@
           "401": {
             "$ref": "#/components/responses/Unauthorized"
           },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
           "404": {
             "$ref": "#/components/responses/NotFound"
+          },
+          "503": {
+            "$ref": "#/components/responses/NotReady"
           }
         },
         "summary": "One placement request and its lines.",
@@ -3604,6 +3675,12 @@
           },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "503": {
+            "$ref": "#/components/responses/NotReady"
           }
         },
         "summary": "What every card was doing at the master's last reading: its use, the turn or claim holding it, the engine resident on it with its memory, and its waiters.",

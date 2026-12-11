@@ -12,6 +12,7 @@ use serde::{Deserialize, Serialize};
 pub enum ErrorCode {
   BadRequest,
   Unauthorized,
+  Forbidden,
   NoRoute,
   NotFound,
   Conflict,
@@ -25,9 +26,10 @@ pub enum ErrorCode {
 
 impl ErrorCode {
   /// Every code, in the order the document lists them.
-  pub const ALL: [Self; 11] = [
+  pub const ALL: [Self; 12] = [
     Self::BadRequest,
     Self::Unauthorized,
+    Self::Forbidden,
     Self::NoRoute,
     Self::NotFound,
     Self::Conflict,
@@ -44,6 +46,7 @@ impl ErrorCode {
     match self {
       Self::BadRequest => "bad-request",
       Self::Unauthorized => "unauthorized",
+      Self::Forbidden => "forbidden",
       Self::NoRoute => "no-route",
       Self::NotFound => "not-found",
       Self::Conflict => "conflict",
@@ -61,6 +64,7 @@ impl ErrorCode {
     match self {
       Self::BadRequest => 400,
       Self::Unauthorized => 401,
+      Self::Forbidden => 403,
       Self::NoRoute | Self::NotFound => 404,
       Self::Conflict => 409,
       Self::Gone => 410,
@@ -77,7 +81,10 @@ impl ErrorCode {
         "the body, the query or a key in the path is not the shape the route takes; the error names what is \
          wrong"
       }
-      Self::Unauthorized => "the master's token is missing or wrong",
+      Self::Unauthorized => "the master's token or a unit's key is missing or wrong",
+      Self::Forbidden => {
+        "the key is no unit's the account service knows, or its unit holds no relation to the route"
+      }
       Self::NoRoute => "no route answers this method and path",
       Self::NotFound => {
         "nothing stands at the key the path names: no placement, ticket or card unit of that id or name"
@@ -94,7 +101,10 @@ impl ErrorCode {
       }
       Self::NoPlace => "a ticket for a service with no place among the node's occupants",
       Self::Failed => "the program failed; the error is the failure as a sentence",
-      Self::NotReady => "the node arbiter is starting and moves no unit yet",
+      Self::NotReady => {
+        "the node arbiter is starting and moves no unit yet, or the master cannot ask the account service whom a \
+         key belongs to"
+      }
     }
   }
 }

@@ -202,6 +202,7 @@ pub struct World {
   nodes: Child,
   node_port: u16,
   token: Option<String>,
+  account: Option<String>,
   drain_ms: Option<u64>,
   pub port: u16,
 }
@@ -256,6 +257,7 @@ impl World {
       nodes,
       node_port,
       token: None,
+      account: None,
       drain_ms: None,
       port: 0,
     };
@@ -299,6 +301,17 @@ impl World {
 
   pub fn with_token(mut self, token: &str) -> World {
     self.token = Some(token.to_owned());
+    self
+  }
+
+  /// An account service at `address` named, the master's key in the data root as the deploy step makes it, and the
+  /// token the master asks the account service with in a file beside.
+  pub fn with_account(mut self, address: &str, key: &str) -> World {
+    let identity = self.root().join("data/env/identity");
+    std::fs::create_dir_all(&identity).unwrap();
+    std::fs::write(identity.join("arbiter.token"), format!("{key}\n")).unwrap();
+    std::fs::write(self.root().join("account.token"), "account-token\n").unwrap();
+    self.account = Some(address.to_owned());
     self
   }
 
@@ -353,6 +366,12 @@ impl World {
       .env("CARD_MASTER_PORT", self.port.to_string())
       .env("CARD_MASTER_READ_EVERY_MS", "50")
       .env("CARD_MASTER_DISCOVER_EVERY_MS", "600000");
+    match &self.account {
+      Some(address) => command
+        .env("CARD_ACCOUNT_URL", address)
+        .env("CARD_ACCOUNT_TOKEN_FILE", root.join("account.token")),
+      None => command.env_remove("CARD_ACCOUNT_URL").env_remove("CARD_ACCOUNT_TOKEN_FILE"),
+    };
     match self.drain_ms {
       Some(drain_ms) => command.env("CARD_MASTER_DRAIN_MS", drain_ms.to_string()),
       None => command.env_remove("CARD_MASTER_DRAIN_MS"),

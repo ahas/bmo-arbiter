@@ -9,9 +9,12 @@ use std::pin::Pin;
 use std::process::Stdio;
 use std::time::Duration;
 
+use bmo_chain::identity_key;
 use bmo_node_client::NodeClient;
 use bmo_node_client::nodes::{LoginShell, NodeChanges, NodeKind, NodesQuery, Target};
 use tokio::process::Command;
+
+use crate::admission::{ACCOUNT_URL, NAMESPACE};
 
 /// A future boxed to be handed across a trait object.
 pub type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
@@ -289,13 +292,19 @@ impl std::fmt::Debug for NodeRegistry {
 }
 
 impl NodeRegistry {
-  /// The node service `CARD_NODE_URL` names, asked with `CARD_NODE_TOKEN`, or why there is none.
-  pub fn from_env() -> Result<Self, String> {
+  /// The node service `CARD_NODE_URL` names, or why there is none. It is asked with the master's own key, read
+  /// from `data_root`, where an account service is named, and with `CARD_NODE_TOKEN` where none is.
+  pub fn from_env(data_root: &Path) -> Result<Self, String> {
     let url = std::env::var(NODE_URL).unwrap_or_default();
     if url.trim().is_empty() {
       return Err(format!("{NODE_URL} names no node service"));
     }
-    Self::at(url.trim(), &std::env::var(NODE_TOKEN).unwrap_or_default())
+    let token = if std::env::var(ACCOUNT_URL).unwrap_or_default().trim().is_empty() {
+      std::env::var(NODE_TOKEN).unwrap_or_default()
+    } else {
+      identity_key(data_root, NAMESPACE)?
+    };
+    Self::at(url.trim(), &token)
   }
 
   /// The node service at `url`, asked with `token`, on the road the base transport gives it

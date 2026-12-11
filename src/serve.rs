@@ -30,6 +30,7 @@ use tokio::signal::unix::{SignalKind, signal};
 use tokio::sync::{broadcast, mpsc, watch};
 use tokio::task::JoinHandle;
 
+use crate::admission::{Account, Admission, Denial, need_of};
 use crate::demands::Demands;
 use crate::master::{BoxFuture, Master, Reached, World};
 use crate::picture::detail_from;
@@ -41,6 +42,9 @@ use crate::usage::usage_of;
 pub struct Settings {
   pub port: u16,
   pub token: Option<String>,
+  /// The account service whose keys the master admits and to which it declares its relations; none where
+  /// none is named.
+  pub account: Option<Account>,
   pub read_every: Duration,
   pub discover_every: Duration,
   /// How long a stop waits for the calls in hand before it cuts them (docs/api.md, 「A stop」).
@@ -76,6 +80,7 @@ impl Settings {
     Settings {
       port: master_port(),
       token: master_token(),
+      account: None,
       read_every: Duration::from_millis(number("CARD_MASTER_READ_EVERY_MS").unwrap_or(2_000)),
       discover_every: Duration::from_millis(number("CARD_MASTER_DISCOVER_EVERY_MS").unwrap_or(60_000)),
       drain: Duration::from_millis(number("CARD_MASTER_DRAIN_MS").unwrap_or(5_000)),
@@ -275,7 +280,7 @@ struct App {
   demands: Arc<Demands>,
   /// The master's store of the units' descriptions.
   descriptions: Arc<PathBuf>,
-  token: Option<Arc<str>>,
+  admission: Admission,
   /// Whether the master is stopping, which answers every held call at once (docs/api.md, 「A stop」).
   stopping: Stopping,
 }
@@ -317,19 +322,23 @@ fn answered<T: Serialize>(status: StatusCode, body: &T) -> Response {
   (status, axum::Json(body)).into_response()
 }
 
-/// Every route takes the master's token where one is set.
+/// Every route takes the master's token or a key whose unit holds the relation the route asks, except where the
+/// master's own lines give the route to everyone (`relations.toml`).
 async fn authorized(State(app): State<App>, request: Request, next: Next) -> Response {
-  if let Some(token) = &app.token {
-    let given = request
-      .headers()
-      .get(header::AUTHORIZATION)
-      .and_then(|value| value.to_str().ok())
-      .and_then(|value| value.strip_prefix("Bearer "));
-    if given != Some(token.as_ref()) {
-      return refused(ErrorCode::Unauthorized, "the master's token is missing or wrong");
+  let need = need_of(request.method(), request.uri().path());
+  match app.admission.admit(request.headers(), need).await {
+    Ok(()) => next.run(request).await,
+    Err(Denial::Unauthorized) => {
+      refused(ErrorCode::Unauthorized, "the master's token or a unit's key is missing or wrong")
+    }
+    Err(Denial::Forbidden) => refused(
+      ErrorCode::Forbidden,
+      "the key's unit holds no relation to this route, or the key is no unit's",
+    ),
+    Err(Denial::Unchecked(fault)) => {
+      refused(ErrorCode::NotReady, format!("the key could not be checked: {fault}"))
     }
   }
-  next.run(request).await
 }
 
 async fn health() -> Response {
@@ -794,6 +803,10 @@ async fn stand(
   let descriptions = Arc::new(master.descriptions_folder().map_err(std::io::Error::other)?);
   let (requests, waiting) = mpsc::unbounded_channel();
   master.discover().await;
+  let designed = crate::admission::designed().unwrap_or_else(|fault| {
+    eprintln!("bmo-arbiter: {fault}; no route is opened to everyone");
+    Vec::new()
+  });
   let app = App {
     cluster: Arc::new(Mutex::new(master.state())),
     events: Arc::new(Mutex::new(Events::new())),
@@ -804,7 +817,7 @@ async fn stand(
     requests,
     demands: demands.clone(),
     descriptions,
-    token: settings.token.as_deref().map(Arc::from),
+    admission: Admission::new(settings.token.as_deref(), settings.account.clone(), designed),
     stopping: stopping.clone(),
   };
   tokio::spawn(place_requests(placer, app.clone(), waiting));

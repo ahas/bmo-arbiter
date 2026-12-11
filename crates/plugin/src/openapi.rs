@@ -293,6 +293,8 @@ impl Route {
 
     if self.served != Served::Node {
       codes.push(ErrorCode::Unauthorized);
+      codes.push(ErrorCode::Forbidden);
+      codes.push(ErrorCode::NotReady);
     }
 
     if self.can_fail {

@@ -4,6 +4,7 @@
 mod fixtures;
 mod support;
 
+mod admission;
 mod card;
 mod card_wire;
 mod dependencies;
