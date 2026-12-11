@@ -7,11 +7,13 @@ use std::future::Future;
 use std::path::{Path, PathBuf};
 use std::pin::Pin;
 use std::process::Stdio;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use bmo_chain::identity_key;
-use bmo_node_client::NodeClient;
 use bmo_node_client::nodes::{LoginShell, NodeChanges, NodeKind, NodesQuery, Target};
+use bmo_node_client::{CallError, NodeClient};
 use tokio::process::Command;
 
 use crate::admission::{ACCOUNT_URL, NAMESPACE};
@@ -279,10 +281,14 @@ pub const NODE_TOKEN: &str = "CARD_NODE_TOKEN";
 // closing; no call is cut short by a limit.
 const NODE_KEEP_ALIVE: Duration = Duration::from_secs(15);
 
-/// The node service, reached through its published client (docs/api.md, 「The node service」).
+/// The node service, reached through its published client (docs/api.md, 「The node service」). Where the master
+/// asks under its own key and holds the node service's old token, a call the service refuses 401 or 403 is made
+/// once more under that token, and its answer stands.
 #[derive(Clone)]
 pub struct NodeRegistry {
   client: NodeClient,
+  old: Option<NodeClient>,
+  retried: Arc<AtomicBool>,
 }
 
 impl std::fmt::Debug for NodeRegistry {
@@ -293,29 +299,77 @@ impl std::fmt::Debug for NodeRegistry {
 
 impl NodeRegistry {
   /// The node service `CARD_NODE_URL` names, or why there is none. It is asked with the master's own key, read
-  /// from `data_root`, where an account service is named, and with `CARD_NODE_TOKEN` where none is.
+  /// from `data_root`, where an account service is named, and once more with `CARD_NODE_TOKEN` where it refuses
+  /// the key; where none is named, with `CARD_NODE_TOKEN` alone.
   pub fn from_env(data_root: &Path) -> Result<Self, String> {
     let url = std::env::var(NODE_URL).unwrap_or_default();
     if url.trim().is_empty() {
       return Err(format!("{NODE_URL} names no node service"));
     }
-    let token = if std::env::var(ACCOUNT_URL).unwrap_or_default().trim().is_empty() {
-      std::env::var(NODE_TOKEN).unwrap_or_default()
-    } else {
-      identity_key(data_root, NAMESPACE)?
-    };
-    Self::at(url.trim(), &token)
+    let token = std::env::var(NODE_TOKEN).unwrap_or_default();
+    if std::env::var(ACCOUNT_URL).unwrap_or_default().trim().is_empty() {
+      return Self::at(url.trim(), &token);
+    }
+    Self::under_key(url.trim(), &identity_key(data_root, NAMESPACE)?, Some(&token))
   }
 
   /// The node service at `url`, asked with `token`, on the road the base transport gives it
   /// (bmo-app-sdk's `docs/transport.md`): its socket where one answers beside its port on this
   /// machine, the address itself for a node service elsewhere.
   pub fn at(url: &str, token: &str) -> Result<Self, String> {
+    Self::under_key(url, token, None)
+  }
+
+  /// The node service at `url`, asked with `key`, and once more with `old_token` where it refuses the key 401 or
+  /// 403 and one is given; an empty token is none.
+  pub fn under_key(url: &str, key: &str, old_token: Option<&str>) -> Result<Self, String> {
     let http = bmo_app_transport::apply(reqwest::Client::builder().tcp_keepalive(NODE_KEEP_ALIVE), url)
       .build()
       .map_err(|fault| format!("no HTTP client could be made: {fault}"))?;
-    let client = NodeClient::with_http(url, token, http).map_err(|why| format!("{NODE_URL}: {why}"))?;
-    Ok(Self { client })
+    let client =
+      NodeClient::with_http(url, key, http.clone()).map_err(|why| format!("{NODE_URL}: {why}"))?;
+    let old = old_token
+      .filter(|token| !token.is_empty())
+      .map(|token| NodeClient::with_http(url, token, http).map_err(|why| format!("{NODE_URL}: {why}")))
+      .transpose()?;
+    Ok(Self {
+      client,
+      old,
+      retried: Arc::default(),
+    })
+  }
+
+  /// One call of the node service, made under the key and, where the service refuses it and an old token is held,
+  /// made once more under that token. The retry is said once, with neither credential in the line.
+  async fn asked<T, Call, Fut>(&self, call: Call) -> Result<T, CallError>
+  where
+    Call: Fn(NodeClient) -> Fut,
+    Fut: Future<Output = Result<T, CallError>>,
+  {
+    let first = call(self.client.clone()).await;
+    let refused = matches!(
+      &first,
+      Err(
+        CallError::Answered {
+          status: 401 | 403,
+          ..
+        } | CallError::Unreadable {
+          status: 401 | 403,
+          ..
+        }
+      )
+    );
+    match (&self.old, refused) {
+      (Some(old), true) => {
+        if !self.retried.swap(true, Ordering::Relaxed) {
+          eprintln!(
+            "arbiter: the node service refused the master's key and was asked again under the old token"
+          );
+        }
+        call(old.clone()).await
+      }
+      _ => first,
+    }
   }
 
   /// Every node the node service holds, by name, in its list's order; none where it cannot be read.
@@ -323,7 +377,10 @@ impl NodeRegistry {
     let mut names = Vec::new();
     let mut query = NodesQuery::default();
     loop {
-      let Ok(page) = self.client.nodes(&query).await else { return names };
+      let asking = &query;
+      let Ok(page) = self.asked(|client| async move { client.nodes(asking).await }).await else {
+        return names;
+      };
       let last = page.items.last().map(|node| node.name.clone());
       names.extend(page.items.into_iter().map(|node| node.name));
       match last {
@@ -337,8 +394,7 @@ impl NodeRegistry {
   /// be had.
   pub async fn listed_connection(&self, name: &str) -> Result<Connection, String> {
     let target = self
-      .client
-      .target(name)
+      .asked(|client| async move { client.target(name).await })
       .await
       .map_err(|fault| format!("the node service gave no connection for {name}: {fault}"))?;
     connection_of(&target)
@@ -365,9 +421,9 @@ impl NodeRegistry {
       role: Some(role.map(str::to_owned)),
       ..NodeChanges::default()
     };
+    let changes = &changes;
     self
-      .client
-      .change_node(node, &changes)
+      .asked(|client| async move { client.change_node(node, changes).await })
       .await
       .map(|_| ())
       .map_err(|fault| format!("the node service did not take {node}'s role: {fault}"))

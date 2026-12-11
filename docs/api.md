@@ -113,7 +113,7 @@ data root and reads the deployment's own settings from `~/.config/bmo-arbiter/en
 | `BMO_DEPLOY_DIR` | the deploy link of the arbiter's own release, read afresh each time. The same shell variable names the release of whatever unit started the shell, so a value under which no `card/` package stands is another unit's tree and is passed by, the rules after it standing | none |
 | `CARD_DECLARATIONS` | the declaration roots, separated by `:` (「Declarations」) | no root, so no service is declared |
 | `CARD_NODE_URL` | the base address of the node service (「The node service」) | none; every verb that reaches a node ends with an error naming the setting |
-| `CARD_NODE_TOKEN` | the node service's bearer token, sent where no account service is named; where one is, the master's own key is sent | empty |
+| `CARD_NODE_TOKEN` | the node service's bearer token, sent where no account service is named; where one is, the master's own key is sent first and this token only to a node service that refuses the key | empty |
 | `CARD_MASTER_TOKEN` | the bearer token every route of the master takes but the health; the MCP server and the command's `place` and `remove` send it | none: where no account service is named either, the master answers on its loopback without one |
 | `CARD_ACCOUNT_URL` | the account service's address, which the master declares its relations to and asks whom a key belongs to (「Who may call」) | none: the master declares nothing and takes no key |
 | `CARD_ACCOUNT_TOKEN_FILE` | the file holding the account service's bearer token, required where `CARD_ACCOUNT_URL` is set | none |
@@ -185,7 +185,9 @@ HTTP on `127.0.0.1:<CARD_MASTER_PORT>`, loopback alone. Any other method and pat
   for their routes, and `arbiter/health:root` for `/health`, which the master's own lines give to
   everyone, so the health route answers with no credential.
 - **The master asks the node service with its own key** where an account service is named, else with
-  `CARD_NODE_TOKEN`.
+  `CARD_NODE_TOKEN`. A call the node service refuses 401 or 403 under the key is made once more under
+  `CARD_NODE_TOKEN` where one is set, and that answer stands; the retry is said once, with neither credential
+  in the line.
 
 ### Health
 
