@@ -1,6 +1,7 @@
 //! The hosted tool that reads the card master for a supervisor (docs/api.md, 「Usage」): its manifest, its
 //! owner's reading, and its answer when the master is up or down.
 
+use crate::integration::account::Account;
 use crate::integration::common::{World, connected, slave};
 
 use std::path::Path;
@@ -127,10 +128,10 @@ async fn the_tool_answers_the_masters_cards_when_it_is_up() {
   .start();
   world.state_where("node a read", |state| connected(state, "a")).await;
 
-  let usage = usage_at(&world.base(), None).await.expect("the master answers");
+  let usage = usage_at(&world.base(), None, None).await.expect("the master answers");
   assert_eq!(usage.nodes[0].cards[0].utilization_percent, Some(42));
 
-  let answer = answer_with(&world.base(), None, &asking()).await;
+  let answer = answer_with(&world.base(), None, None, &asking()).await;
   assert!(!answer.is_error, "{}", answer.text());
   assert!(answer.text().contains("42% used"), "{}", answer.text());
   assert!(answer.text().contains("turn model"), "{}", answer.text());
@@ -142,11 +143,54 @@ async fn the_tool_says_the_master_does_not_answer_when_it_is_down() {
   let mut world = World::new(json!({ "a": "model" }), &[("a", slave(json!({})))]).start();
   world.stop_master();
 
-  let answer = answer_with(&world.base(), None, &asking()).await;
+  let answer = answer_with(&world.base(), None, None, &asking()).await;
 
   assert!(answer.is_error, "{}", answer.text());
   assert!(answer.structured.is_none(), "{answer:?}");
   assert!(answer.text().contains("does not answer"), "{}", answer.text());
+}
+
+// A master holding a token and naming the account service, which knows one key, agency's.
+async fn keyed() -> (Account, crate::integration::common::World) {
+  let account = Account::stand(&[("key-agency", "agency")]).await;
+  let world = World::new(json!({ "a": "model" }), &[("a", slave(json!({})))])
+    .with_token("secret")
+    .with_account(&account.address, "key-arbiter")
+    .start();
+  account.declaration().await;
+  (account, world)
+}
+
+fn keys_checked(account: &Account) -> Vec<Value> {
+  account.checks().into_iter().map(|check| check["key"].clone()).collect()
+}
+
+#[tokio::test]
+async fn the_tool_asks_under_agencys_key_and_makes_no_second_call_where_it_is_taken() {
+  let (account, world) = keyed().await;
+
+  usage_at(&world.base(), Some("key-agency".to_owned()), Some("stale".to_owned()))
+    .await
+    .expect("the key is taken");
+
+  assert_eq!(keys_checked(&account), [json!("key-agency")]);
+}
+
+#[tokio::test]
+async fn the_tool_asks_once_more_under_the_token_where_the_key_is_refused() {
+  let (account, world) = keyed().await;
+
+  usage_at(&world.base(), Some("key-unknown".to_owned()), Some("secret".to_owned()))
+    .await
+    .expect("the token is taken");
+  assert_eq!(keys_checked(&account), [json!("key-unknown")]);
+
+  let refused = usage_at(&world.base(), Some("key-unknown".to_owned()), Some("stale".to_owned()))
+    .await
+    .unwrap_err();
+
+  assert!(refused.contains("403"), "{refused}");
+  assert_eq!(keys_checked(&account), [json!("key-unknown"), json!("key-unknown"), json!("stale")]);
 }
 
 #[test]

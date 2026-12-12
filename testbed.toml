@@ -61,6 +61,39 @@ if [ ! -s "$key" ]; then
 fi
 '''
 
+# The account service named in settings an earlier release left, from the console's env/web.env and env/web.token
+# under the data root; a key already there stays, and nothing is named where either source is missing.
+[[deploy.step]]
+id = "account-settings"
+phase = "before-flip"
+command = '''
+set -eu
+settings="$HOME/.config/bmo-arbiter/env"
+[ -f "$settings" ] || exit 0
+data="${BMO_DATA_DIR:-$HOME/.local/share/bmo/data}"
+held() { grep -q "^[[:space:]]*$1=" "$settings"; }
+add() {
+  [ -z "$(tail -c1 "$settings")" ] || echo >> "$settings"
+  printf '%s=%s\n' "$1" "$2" >> "$settings"
+  echo "$1 is added to $settings"
+}
+if ! held CARD_ACCOUNT_URL; then
+  address="$(sed -n 's/^WEB_ADDRESS=//p' "$data/env/web.env" 2>/dev/null | tail -n 1)"
+  if [ -z "$address" ]; then
+    echo "CARD_ACCOUNT_URL is left unset: $data/env/web.env names no WEB_ADDRESS"
+    exit 0
+  fi
+  if ! held CARD_ACCOUNT_TOKEN_FILE && [ ! -s "$data/env/web.token" ]; then
+    echo "CARD_ACCOUNT_URL is left unset: $data/env/web.token holds no token"
+    exit 0
+  fi
+  add CARD_ACCOUNT_URL "$address"
+fi
+if ! held CARD_ACCOUNT_TOKEN_FILE && [ -s "$data/env/web.token" ]; then
+  add CARD_ACCOUNT_TOKEN_FILE "$data/env/web.token"
+fi
+'''
+
 # The tool is placed in its folder's .placed/: the executable the release's bin/ holds, its manifest, the
 # schemas and the manual beside it.
 [[deploy.step]]

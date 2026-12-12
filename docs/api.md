@@ -104,7 +104,9 @@ its own.
 
 Each setting is read from the environment; `--data-root` and `--code-root` name the first two on the
 command line instead. The deployed unit, `bmo-card-master.service`, sets `BMO_DATA_DIR` to the deployment's
-data root and reads the deployment's own settings from `~/.config/bmo-arbiter/env` where it stands.
+data root and reads the deployment's own settings from `~/.config/bmo-arbiter/env` where it stands. A
+deployment adds `CARD_ACCOUNT_URL` and `CARD_ACCOUNT_TOKEN_FILE` to that file where it lacks them, from the
+platform data root's `env/web.env` and `env/web.token`.
 
 | Environment | Meaning | Where unset |
 | --- | --- | --- |
@@ -114,7 +116,7 @@ data root and reads the deployment's own settings from `~/.config/bmo-arbiter/en
 | `CARD_DECLARATIONS` | the declaration roots, separated by `:` (「Declarations」) | no root, so no service is declared |
 | `CARD_NODE_URL` | the base address of the node service (「The node service」) | none; every verb that reaches a node ends with an error naming the setting |
 | `CARD_NODE_TOKEN` | the node service's bearer token, sent where no account service is named; where one is, the master's own key is sent first and this token only to a node service that refuses the key | empty |
-| `CARD_MASTER_TOKEN` | the bearer token every route of the master takes but the health; the MCP server and the command's `place` and `remove` send it | none: where no account service is named either, the master answers on its loopback without one |
+| `CARD_MASTER_TOKEN` | the bearer token every route of the master takes but the health; the MCP server and the command's `place` and `remove` send it | none: the master answers a call with no credential on its loopback |
 | `CARD_ACCOUNT_URL` | the account service's address, which the master declares its relations to and asks whom a key belongs to (「Who may call」) | none: the master declares nothing and takes no key |
 | `CARD_ACCOUNT_TOKEN_FILE` | the file holding the account service's bearer token, required where `CARD_ACCOUNT_URL` is set | none |
 | `CARD_RIVAL_UNITS` | user units, separated by spaces, that keep a card lock by rules of their own: `install` refuses a node where one is active, and `lend` stops, disables and removes them | none |
@@ -172,10 +174,11 @@ HTTP on `127.0.0.1:<CARD_MASTER_PORT>`, loopback alone. Any other method and pat
 ### Who may call
 
 - **A route takes `Authorization: Bearer <credential>`,** the master's own token `CARD_MASTER_TOKEN` where one
-  is set, or the key of a unit where an account service is named. Without a credential the answer is `401`
-  `unauthorized`; a key whose unit holds no relation to the route, or that no unit owns, is `403`
-  `forbidden`; an account service that does not answer lets nothing through, `503` `not-ready`. A master
-  with no token and no account service takes every call.
+  is set, or the key of a unit where an account service is named. A key whose unit holds no relation to the
+  route, or that no unit owns, is `403` `forbidden`; a key the account service does not answer for is `503`
+  `not-ready`. A call with no credential is `401` `unauthorized` where a token is set and admitted where none
+  is, the log naming the relation asked and the caller's user agent once for each pair; a master with no token
+  and no account service takes every call.
 - **The relations are the master's design,** declared in `relations.toml` at the repository root, which the
   binary carries. The master reads its own key from the data root (`env/identity/arbiter.token`) and declares
   the file to the account service in the background as it starts, asking again until the service answers;
@@ -266,7 +269,8 @@ HTTP on `127.0.0.1:<CARD_MASTER_PORT>`, loopback alone. Any other method and pat
 - **No process, pid or person's name stands in the reading:** it names services and units alone.
 - **The tool `bmo/gpu`** reads the master's address (`CARD_MASTER_URL`, required) and token
   (`CARD_MASTER_TOKEN`) from `~/.config/bmo-arbiter/env` alone; it answers a refusal naming `HOME`, the file
-  or `CARD_MASTER_URL` where one is missing.
+  or `CARD_MASTER_URL` where one is missing. It asks under agency's key (`env/identity/agency.token` in the data
+  root), and once more under the token where the master refuses the key 401 or 403.
 
 ### Placements
 

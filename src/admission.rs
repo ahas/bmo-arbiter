@@ -1,9 +1,10 @@
-//! Who may call the master's routes (docs/api.md, 「Who may call」): the master's own token, which every route
-//! has taken until now, and the key of a unit, whose relation the account service answers. Where the master's
-//! own lines give a route to everyone, it is opened from them with no one asked.
+//! Who may call the master's routes (docs/api.md, 「Who may call」): the master's own token where one is set, and
+//! the key of a unit, whose relation the account service answers. Where the master's own lines give a route to
+//! everyone, or where no token is set and a call presents no credential, it is admitted with no one asked.
 
+use std::collections::HashSet;
 use std::path::PathBuf;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use axum::http::{HeaderMap, Method, header};
@@ -120,6 +121,7 @@ pub struct Admission {
   token: Option<Arc<str>>,
   account: Option<Account>,
   designed: Arc<Vec<Designed>>,
+  bare: Arc<Mutex<HashSet<(&'static str, &'static str, String)>>>,
 }
 
 impl Admission {
@@ -128,11 +130,13 @@ impl Admission {
       token: token.map(Arc::from),
       account,
       designed: Arc::new(designed),
+      bare: Arc::default(),
     }
   }
 
-  /// Whether the call is admitted. A master with no token and no account service takes every call, as it
-  /// does where it stands on its loopback alone.
+  /// Whether the call is admitted. A master with no token takes a call that presents no credential, as it does
+  /// where it stands on its loopback alone, and names it in the log; with no account service either, it takes
+  /// every call.
   pub async fn admit(&self, headers: &HeaderMap, need: Need) -> Result<(), Denial> {
     if opens_to_anyone(&self.designed, need.relation, need.object) {
       return Ok(());
@@ -140,9 +144,16 @@ impl Admission {
     if self.token.is_none() && self.account.is_none() {
       return Ok(());
     }
-    let given = headers
-      .get(header::AUTHORIZATION)
-      .and_then(|value| value.to_str().ok())
+    let Some(presented) = headers.get(header::AUTHORIZATION) else {
+      if self.token.is_some() {
+        return Err(Denial::Unauthorized);
+      }
+      self.note_bare(headers, need);
+      return Ok(());
+    };
+    let given = presented
+      .to_str()
+      .ok()
       .and_then(|value| value.strip_prefix("Bearer "))
       .ok_or(Denial::Unauthorized)?;
     if self.token.as_deref() == Some(given) {
@@ -155,6 +166,18 @@ impl Admission {
       Ok(verdict) if verdict.holds => Ok(()),
       Ok(_) => Err(Denial::Forbidden),
       Err(fault) => Err(Denial::Unchecked(fault)),
+    }
+  }
+
+  // Said once for each relation and caller's program, so a polling caller does not fill the log.
+  fn note_bare(&self, headers: &HeaderMap, need: Need) {
+    let program = headers.get(header::USER_AGENT).and_then(|value| value.to_str().ok()).unwrap_or_default();
+    let said = (need.relation, need.object, program.to_owned());
+    if self.bare.lock().unwrap_or_else(PoisonError::into_inner).insert(said) {
+      eprintln!(
+        "bmo-arbiter: a call with no credential was admitted as {} on {} (user agent {program:?})",
+        need.relation, need.object
+      );
     }
   }
 }

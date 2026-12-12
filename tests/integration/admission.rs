@@ -79,8 +79,8 @@ async fn a_key_is_admitted_by_the_relation_its_unit_declared_and_refused_without
     "an editor of demands is let in"
   );
 
-  let (status, said) = asked(&world, Method::GET, "/cluster", None, None).await;
-  assert_eq!((status, said["code"].as_str()), (401, Some("unauthorized")), "no credential at all");
+  let (status, _) = asked(&world, Method::GET, "/cluster", None, None).await;
+  assert_eq!(status, 200, "a master with no token takes a call with no credential");
   let (status, said) = asked(&world, Method::GET, "/health", None, None).await;
   assert_eq!(
     (status, said["ready"].as_bool()),
@@ -115,8 +115,16 @@ async fn the_masters_own_token_is_still_taken_beside_the_keys_without_asking_the
 }
 
 #[tokio::test]
-async fn no_call_is_let_through_where_the_account_service_does_not_answer() {
-  let world = world().with_account("http://127.0.0.1:1", "key-arbiter").start();
+async fn a_master_with_a_token_refuses_a_call_with_no_credential() {
+  let account = Account::stand(&[]).await;
+  let world = world().with_token("secret").with_account(&account.address, "key-arbiter").start();
+  let (status, said) = asked(&world, Method::GET, "/cluster", None, None).await;
+  assert_eq!((status, said["code"].as_str()), (401, Some("unauthorized")));
+}
+
+#[tokio::test]
+async fn no_key_is_let_through_where_the_account_service_does_not_answer() {
+  let world = world().with_token("secret").with_account("http://127.0.0.1:1", "key-arbiter").start();
   let (status, said) = asked(&world, Method::GET, "/cluster", Some("key-web"), None).await;
   assert_eq!((status, said["code"].as_str()), (503, Some("not-ready")));
   let (status, said) = asked(&world, Method::GET, "/cluster", None, None).await;
