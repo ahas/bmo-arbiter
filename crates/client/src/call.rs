@@ -11,12 +11,9 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 use sse_stream::SseStream;
 
-use crate::card::{
-  Card, CardPlaces, CardUnit, CardUnitChanges, CardUnitPage, Ticket, TicketAsk, TicketChanges, TicketQuery,
-};
+use crate::card::{Card, Ticket, TicketAsk, TicketQuery};
 use crate::cluster::Cluster;
 use crate::demands::{Demand, DemandAsk, DemandPage, DemandQuery};
-use crate::descriptions::Description;
 use crate::error::WireError;
 use crate::events::{Event, EventPage, EventsQuery, Health};
 use crate::placements::{Placement, PlacementAsk};
@@ -211,15 +208,6 @@ impl ArbiterClient {
     self.remove(&["demands", &demand_id.to_string()]).await
   }
 
-  /// `PUT /descriptions/{serviceName}`, of the master.
-  pub async fn put_description(
-    &self,
-    service_name: &str,
-    description: &Description,
-  ) -> CallResult<Description> {
-    self.send(Method::PUT, &["descriptions", service_name], description).await
-  }
-
   /// `GET /events` of the master, asked as a page, for a caller that polls.
   pub async fn event_page(&self, query: &EventsQuery) -> CallResult<EventPage> {
     let request = self.request(Method::GET, &["events"]).query(query).header(ACCEPT, "application/json");
@@ -267,11 +255,6 @@ impl ArbiterClient {
     self.get(&["card"]).await
   }
 
-  /// `PUT /card/places`, of the node arbiter: every place of the master's demands replaced, as kept.
-  pub async fn put_card_places(&self, places: &CardPlaces) -> CallResult<CardPlaces> {
-    self.send(Method::PUT, &["card", "places"], places).await
-  }
-
   /// `POST /tickets`, of the node arbiter: the ticket with its turn given, or with its place in line.
   pub async fn create_ticket(&self, ask: &TicketAsk) -> CallResult<Ticket> {
     self.send(Method::POST, &["tickets"], ask).await
@@ -282,23 +265,8 @@ impl ArbiterClient {
     Self::answer(self.request(Method::GET, &["tickets", &ticket_id.to_string()]).query(query)).await
   }
 
-  /// `PATCH /tickets/{ticketId}`, of the node arbiter.
-  pub async fn change_ticket(&self, ticket_id: i64, changes: &TicketChanges) -> CallResult<Ticket> {
-    self.send(Method::PATCH, &["tickets", &ticket_id.to_string()], changes).await
-  }
-
   /// `DELETE /tickets/{ticketId}`, of the node arbiter.
   pub async fn delete_ticket(&self, ticket_id: i64) -> CallResult<()> {
     self.remove(&["tickets", &ticket_id.to_string()]).await
-  }
-
-  /// `GET /card-units`, of the node arbiter.
-  pub async fn card_units(&self) -> CallResult<CardUnitPage> {
-    self.get(&["card-units"]).await
-  }
-
-  /// `PATCH /card-units/{unitName}`, of the node arbiter.
-  pub async fn change_card_unit(&self, unit_name: &str, changes: &CardUnitChanges) -> CallResult<CardUnit> {
-    self.send(Method::PATCH, &["card-units", unit_name], changes).await
   }
 }
