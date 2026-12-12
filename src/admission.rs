@@ -3,7 +3,7 @@
 //! everyone, or where no token is set and a call presents no credential, it is admitted with no one asked.
 
 use std::collections::HashSet;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
@@ -39,6 +39,13 @@ impl Account {
   pub fn new(address: &str, token: &str) -> Self {
     let chain = Chain::new(address, token, NAMESPACE, ASK_WAIT).with_road(bmo_app_transport::apply);
     Self { chain }
+  }
+
+  /// The same account service, each call naming the master under its key of `data_root`, where one stands there.
+  pub fn keyed_from(self, data_root: &Path) -> Self {
+    Self {
+      chain: self.chain.keyed(identity_key(data_root, NAMESPACE).ok()),
+    }
   }
 
   /// The account service `CARD_ACCOUNT_URL` names, asked with the token the file `CARD_ACCOUNT_TOKEN_FILE`

@@ -157,7 +157,7 @@ async fn shell(roots: &Roots, node: &str) -> Result<NodeShell, String> {
 /// The master standing, or read once.
 async fn stand(roots: Roots, once_only: bool) -> Result<(), String> {
   let mut settings = Settings::from_env();
-  settings.account = Account::from_env()?;
+  settings.account = Account::from_env()?.map(|account| account.keyed_from(&roots.data_root));
   if let Err(why) = &roots.registry {
     eprintln!("bmo-arbiter: {why}; no node is read");
   }
