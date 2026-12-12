@@ -9,9 +9,9 @@ use std::io::{Read as _, Write as _};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-use bmo_arbiter_client::{ArbiterClient, CallError};
 use bmo_arbiter_client::card::UnitState;
 use bmo_arbiter_client::usage::{Usage, UsageCard};
+use bmo_arbiter_client::{ArbiterClient, CallError};
 use bmo_chain::identity_key;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -117,7 +117,12 @@ fn write(answer: &Answer) -> ExitCode {
 }
 
 /// The entry asked for, read from the master at `base`.
-pub async fn answer_with(base: &str, key: Option<String>, token: Option<String>, handed: &Handed) -> Answer {
+pub async fn answer_with(
+  base: &str,
+  key: Option<String>,
+  token: Option<String>,
+  handed: &Handed,
+) -> Answer {
   if handed.entry != ENTRY {
     return Answer::refusal(format!("this executable holds no entry {}", handed.entry));
   }
