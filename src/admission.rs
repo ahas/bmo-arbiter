@@ -114,6 +114,9 @@ pub enum Denial {
   Unchecked(String),
 }
 
+// The bare calls already said: the relation, the object and the caller's program.
+type BareCallers = HashSet<(&'static str, &'static str, String)>;
+
 /// Who may call: the master's token where one is set, an account service where one is named, and the master's
 /// own lines.
 #[derive(Clone)]
@@ -121,7 +124,7 @@ pub struct Admission {
   token: Option<Arc<str>>,
   account: Option<Account>,
   designed: Arc<Vec<Designed>>,
-  bare: Arc<Mutex<HashSet<(&'static str, &'static str, String)>>>,
+  bare: Arc<Mutex<BareCallers>>,
 }
 
 impl Admission {
@@ -171,7 +174,10 @@ impl Admission {
 
   // Said once for each relation and caller's program, so a polling caller does not fill the log.
   fn note_bare(&self, headers: &HeaderMap, need: Need) {
-    let program = headers.get(header::USER_AGENT).and_then(|value| value.to_str().ok()).unwrap_or_default();
+    let program = headers
+      .get(header::USER_AGENT)
+      .and_then(|value| value.to_str().ok())
+      .unwrap_or_default();
     let said = (need.relation, need.object, program.to_owned());
     if self.bare.lock().unwrap_or_else(PoisonError::into_inner).insert(said) {
       eprintln!(
