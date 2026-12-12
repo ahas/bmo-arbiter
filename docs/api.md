@@ -270,7 +270,7 @@ HTTP on `127.0.0.1:<CARD_MASTER_PORT>`, loopback alone. Any other method and pat
 - **The tool `bmo/gpu`** reads the master's address (`CARD_MASTER_URL`, required) and token
   (`CARD_MASTER_TOKEN`) from `~/.config/bmo-arbiter/env` alone; it answers a refusal naming `HOME`, the file
   or `CARD_MASTER_URL` where one is missing. It asks under agency's key (`env/identity/agency.token` in the data
-  root), and once more under the token where the master refuses the key 401 or 403.
+  root), and once more under the token, where the file gives one, where the master refuses the key 401 or 403.
 
 ### Placements
 

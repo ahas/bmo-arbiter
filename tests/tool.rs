@@ -193,6 +193,23 @@ async fn the_tool_asks_once_more_under_the_token_where_the_key_is_refused() {
   assert_eq!(keys_checked(&account), [json!("key-unknown"), json!("key-unknown"), json!("stale")]);
 }
 
+#[tokio::test]
+async fn a_refused_key_stays_refused_where_there_is_no_token_to_ask_under() {
+  let account = Account::stand(&[("key-agency", "agency")]).await;
+  let world = World::new(json!({ "a": "model" }), &[("a", slave(json!({})))])
+    .with_account(&account.address, "key-arbiter")
+    .start();
+  account.declaration().await;
+
+  usage_at(&world.base(), None, None)
+    .await
+    .expect("a master with no password takes a bare call");
+
+  let refused = usage_at(&world.base(), Some("key-unknown".to_owned()), None).await.unwrap_err();
+
+  assert!(refused.contains("403"), "{refused}");
+}
+
 #[test]
 fn a_settings_file_without_the_masters_address_names_it() {
   let dir = tempfile::tempdir().unwrap();
