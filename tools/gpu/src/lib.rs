@@ -1,16 +1,18 @@
 //! The supervisor's read of the card master (docs/api.md, 「Usage」): one entry, `bmo/gpu`, answered by
 //! calling the master's usage route and saying a person's reading first — what each card is doing, the
 //! service or turn holding it, the engine resident on it with its memory, and the waiters in its queue —
-//! with the route's answer beside it for a program.
+//! with the route's answer beside it for a program. The master is asked under agency's key, whose unit runs the tool,
+//! and once more under the settings file's token where it refuses the key.
 
 use std::collections::BTreeMap;
 use std::io::{Read as _, Write as _};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-use bmo_arbiter_client::ArbiterClient;
+use bmo_arbiter_client::{ArbiterClient, CallError};
 use bmo_arbiter_client::card::UnitState;
 use bmo_arbiter_client::usage::{Usage, UsageCard};
+use bmo_chain::identity_key;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
@@ -86,7 +88,15 @@ pub async fn run() -> ExitCode {
     Ok(master) => master,
     Err(why) => return write(&Answer::refusal(why)),
   };
-  write(&answer_with(&base, token, &handed).await)
+  write(&answer_with(&base, agency_key(), token, &handed).await)
+}
+
+/// Agency's own key under the data root, or none where none stands.
+fn agency_key() -> Option<String> {
+  let data_root = std::env::var_os("BMO_DATA_DIR")
+    .map(PathBuf::from)
+    .or_else(|| std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".local/share/bmo/data")))?;
+  identity_key(&data_root, "agency").ok()
 }
 
 fn write(answer: &Answer) -> ExitCode {
@@ -107,28 +117,48 @@ fn write(answer: &Answer) -> ExitCode {
 }
 
 /// The entry asked for, read from the master at `base`.
-pub async fn answer_with(base: &str, token: Option<String>, handed: &Handed) -> Answer {
+pub async fn answer_with(base: &str, key: Option<String>, token: Option<String>, handed: &Handed) -> Answer {
   if handed.entry != ENTRY {
     return Answer::refusal(format!("this executable holds no entry {}", handed.entry));
   }
-  match usage_at(base, token).await {
+  match usage_at(base, key, token).await {
     Ok(usage) => Answer::reading(lines(&usage), &usage),
     Err(why) => Answer::refusal(why),
   }
 }
 
-/// `GET /usage` of the master at `base`, or why it gave none.
-pub async fn usage_at(base: &str, token: Option<String>) -> Result<Usage, String> {
-  let client = ArbiterClient::new(base, token)
-    .map_err(|why| format!("the card master's address does not read: {why}"))?;
-  client.usage().await.map_err(|failure| match failure {
-    bmo_arbiter_client::CallError::Transport(why) => {
+/// `GET /usage` of the master at `base`, or why it gave none: asked under `key` where one is held, and once more
+/// under `token` where the master refuses the key 401 or 403.
+pub async fn usage_at(base: &str, key: Option<String>, token: Option<String>) -> Result<Usage, String> {
+  let client = |credential: Option<String>| {
+    ArbiterClient::new(base, credential)
+      .map_err(|why| format!("the card master's address does not read: {why}"))
+  };
+  let under_key = key.is_some();
+  let mut asked = client(key.or_else(|| token.clone()))?.usage().await;
+  let refused = matches!(
+    asked,
+    Err(
+      CallError::Answered {
+        status: 401 | 403,
+        ..
+      } | CallError::Unreadable {
+        status: 401 | 403,
+        ..
+      }
+    )
+  );
+  if under_key && refused {
+    asked = client(token)?.usage().await;
+  }
+  asked.map_err(|failure| match failure {
+    CallError::Transport(why) => {
       format!("the card master does not answer at {base}: {why}")
     }
-    bmo_arbiter_client::CallError::Answered { status, error } => {
+    CallError::Answered { status, error } => {
       format!("the card master answered {status} {}: {}", error.code, error.error)
     }
-    bmo_arbiter_client::CallError::Unreadable { status, .. } => {
+    CallError::Unreadable { status, .. } => {
       format!("the card master answered {status}, and it is not the usage this tool reads")
     }
   })

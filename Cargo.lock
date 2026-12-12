@@ -893,6 +893,7 @@ name = "gpu-tool"
 version = "0.0.0"
 dependencies = [
  "bmo-arbiter-client",
+ "bmo-chain",
  "dotenvy",
  "serde",
  "serde_json",
