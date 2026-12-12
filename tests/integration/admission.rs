@@ -88,6 +88,11 @@ async fn a_key_is_admitted_by_the_relation_its_unit_declared_and_refused_without
     "the health the master's own line opens"
   );
 
+  assert!(
+    account.checks().iter().all(|check| check["askedUnder"] == "key-arbiter"),
+    "every check names the unit asking under its key"
+  );
+
   let asked_of: Vec<(Value, Value, Value)> = account
     .checks()
     .into_iter()

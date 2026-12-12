@@ -54,8 +54,14 @@ async fn declare(
   Json(json!({}))
 }
 
-async fn check(State(standing): State<Arc<Standing>>, Json(body): Json<Value>) -> Json<Value> {
-  standing.checks.lock().unwrap().push(body.clone());
+async fn check(
+  State(standing): State<Arc<Standing>>,
+  headers: HeaderMap,
+  Json(body): Json<Value>,
+) -> Json<Value> {
+  let mut noted = body.clone();
+  noted["askedUnder"] = json!(headers.get("caller-key").and_then(|value| value.to_str().ok()));
+  standing.checks.lock().unwrap().push(noted);
   let text = |name: &str| body[name].as_str().unwrap_or_default().to_owned();
   let Some(caller) = standing.keys.get(&text("key")) else {
     return Json(json!({ "caller": null, "holds": false }));
