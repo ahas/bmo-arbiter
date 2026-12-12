@@ -2,7 +2,7 @@
 //! calling the master's usage route and saying a person's reading first — what each card is doing, the
 //! service or turn holding it, the engine resident on it with its memory, and the waiters in its queue —
 //! with the route's answer beside it for a program. The master is asked under agency's key, whose unit runs the tool,
-//! and once more under the settings file's token where it refuses the key.
+//! and once more under the settings file's token, where the file gives one, where it refuses the key.
 
 use std::collections::BTreeMap;
 use std::io::{Read as _, Write as _};
@@ -133,7 +133,8 @@ pub async fn answer_with(
 }
 
 /// `GET /usage` of the master at `base`, or why it gave none: asked under `key` where one is held, and once more
-/// under `token` where the master refuses the key 401 or 403.
+/// under `token`, where one is given, where the master refuses the key 401 or 403. With none the refusal stands: a
+/// refused caller does not come back naming nothing.
 pub async fn usage_at(base: &str, key: Option<String>, token: Option<String>) -> Result<Usage, String> {
   let client = |credential: Option<String>| {
     ArbiterClient::new(base, credential)
@@ -153,7 +154,7 @@ pub async fn usage_at(base: &str, key: Option<String>, token: Option<String>) ->
       }
     )
   );
-  if under_key && refused {
+  if under_key && refused && token.is_some() {
     asked = client(token)?.usage().await;
   }
   asked.map_err(|failure| match failure {
