@@ -4,7 +4,7 @@
 //! that reaches it; `rules --node <node> --json` prints one node's part; `place` and `remove` ask the running
 //! master to move a service; `install`, `uninstall`, `lend` and `occupants` reach the node arbiter on a node.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::{Arc, Mutex};
 
@@ -25,6 +25,7 @@ use bmo_arbiter::verbs::{
 use bmo_arbiter_client::ArbiterClient;
 use bmo_arbiter_client::placements::PlacementKind;
 use bmo_arbiter_plugin::{ArbiterServer, Clients};
+use bmo_chain::identity_key;
 use clap::{Parser, Subcommand};
 use rmcp::ServiceExt;
 use rmcp::transport::stdio;
@@ -61,7 +62,8 @@ enum Verb {
     /// The node arbiter's base address; `http://127.0.0.1:<CARD_TURN_PORT>` where not named.
     #[arg(long)]
     card: Option<String>,
-    /// The master's token; `CARD_MASTER_TOKEN` where not named.
+    /// The master's token, sent where agency's key does not stand or is refused; `CARD_MASTER_TOKEN` where not
+    /// named.
     #[arg(long)]
     token: Option<String>,
   },
@@ -191,12 +193,22 @@ fn card_port() -> u16 {
 }
 
 /// The harness plugin's MCP server over the master and this machine's node arbiter, until its harness
-/// closes it.
-async fn mcp(master: Option<String>, card: Option<String>, token: Option<String>) -> Result<bool, String> {
+/// closes it. The master's tools ask under agency's key, whose harnesses run the server, and once more under the
+/// token where that is refused.
+async fn mcp(
+  data_root: &Path,
+  master: Option<String>,
+  card: Option<String>,
+  token: Option<String>,
+) -> Result<bool, String> {
   let master = master.unwrap_or_else(|| format!("http://127.0.0.1:{}", master_port()));
   let card = card.unwrap_or_else(|| format!("http://127.0.0.1:{}", card_port()));
   let clients = Clients {
-    master: ArbiterClient::new(&master, token.or_else(master_token))?,
+    master: ArbiterClient::under_key(
+      &master,
+      identity_key(data_root, "agency").ok(),
+      token.or_else(master_token),
+    )?,
     node: ArbiterClient::new(&card, None)?,
   };
   let served = ArbiterServer::new(clients)
@@ -217,7 +229,7 @@ async fn run(verb: Verb, roots: &Roots) -> Result<bool, String> {
       master,
       card,
       token,
-    } => mcp(master, card, token).await,
+    } => mcp(&roots.data_root, master, card, token).await,
     Verb::Place { service, to } => {
       ask_master(master_port(), master_token(), PlacementKind::Place, &service, &to).await
     }

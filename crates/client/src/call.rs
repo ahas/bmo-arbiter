@@ -6,7 +6,7 @@ use std::fmt;
 
 use futures_util::{Stream, StreamExt};
 use reqwest::header::ACCEPT;
-use reqwest::{Method, RequestBuilder, Url};
+use reqwest::{Method, RequestBuilder, Response, StatusCode, Url};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use sse_stream::SseStream;
@@ -73,6 +73,8 @@ pub type CallResult<T> = Result<T, CallError>;
 pub struct ArbiterClient {
   base: Url,
   token: Option<String>,
+  // Presented once more where the program refuses `token`, a unit's key.
+  old_token: Option<String>,
   http: reqwest::Client,
 }
 
@@ -88,6 +90,18 @@ impl ArbiterClient {
     Self::with_http(base, token, http)
   }
 
+  /// A client of the program at `base` asked under `key`, a unit's own, and once more under `old_token` where
+  /// the program refuses the key 401 or 403; with no key it is asked under `old_token` alone.
+  pub fn under_key(base: &str, key: Option<String>, old_token: Option<String>) -> Result<Self, String> {
+    let Some(key) = key.filter(|key| !key.is_empty()) else {
+      return Self::new(base, old_token);
+    };
+    let mut client = Self::new(base, Some(key))?;
+
+    client.old_token = old_token.filter(|token| !token.is_empty());
+    Ok(client)
+  }
+
   /// A client of the program at `base` over the HTTP client given, which sets how it connects.
   pub fn with_http(base: &str, token: Option<String>, http: reqwest::Client) -> Result<Self, String> {
     let base = Url::parse(base).map_err(|why| format!("{base} is not an address: {why}"))?;
@@ -99,6 +113,7 @@ impl ArbiterClient {
     Ok(Self {
       base,
       token: token.filter(|token| !token.is_empty()),
+      old_token: None,
       http,
     })
   }
@@ -115,16 +130,30 @@ impl ArbiterClient {
   }
 
   fn request(&self, method: Method, segments: &[&str]) -> RequestBuilder {
-    let request = self.http.request(method, self.url(segments));
+    self.http.request(method, self.url(segments))
+  }
 
-    match &self.token {
+  /// The request sent under the client's credential, and once more under the old token where that is refused.
+  async fn sent(&self, request: RequestBuilder) -> Result<Response, reqwest::Error> {
+    let again = self
+      .old_token
+      .as_ref()
+      .and_then(|old| request.try_clone().map(|request| request.bearer_auth(old)));
+    let request = match &self.token {
       Some(token) => request.bearer_auth(token),
       None => request,
+    };
+    let answer = request.send().await?;
+    let refused = matches!(answer.status(), StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN);
+
+    match again {
+      Some(again) if refused => again.send().await,
+      _ => Ok(answer),
     }
   }
 
-  async fn answer<T: DeserializeOwned>(request: RequestBuilder) -> CallResult<T> {
-    let answer = request.send().await?;
+  async fn answer<T: DeserializeOwned>(&self, request: RequestBuilder) -> CallResult<T> {
+    let answer = self.sent(request).await?;
     let status = answer.status();
     let body = answer.text().await?;
 
@@ -139,7 +168,7 @@ impl ArbiterClient {
   }
 
   async fn get<T: DeserializeOwned>(&self, segments: &[&str]) -> CallResult<T> {
-    Self::answer(self.request(Method::GET, segments)).await
+    self.answer(self.request(Method::GET, segments)).await
   }
 
   async fn send<T: DeserializeOwned>(
@@ -148,12 +177,12 @@ impl ArbiterClient {
     segments: &[&str],
     body: &impl Serialize,
   ) -> CallResult<T> {
-    Self::answer(self.request(method, segments).json(body)).await
+    self.answer(self.request(method, segments).json(body)).await
   }
 
   /// A request answered with no body, as a removal is.
   async fn remove(&self, segments: &[&str]) -> CallResult<()> {
-    let answer = self.request(Method::DELETE, segments).send().await?;
+    let answer = self.sent(self.request(Method::DELETE, segments)).await?;
     let status = answer.status();
 
     if status.is_success() {
@@ -200,7 +229,9 @@ impl ArbiterClient {
 
   /// `GET /demands/{demandId}`, of the master.
   pub async fn demand(&self, demand_id: i64, query: &DemandQuery) -> CallResult<Demand> {
-    Self::answer(self.request(Method::GET, &["demands", &demand_id.to_string()]).query(query)).await
+    self
+      .answer(self.request(Method::GET, &["demands", &demand_id.to_string()]).query(query))
+      .await
   }
 
   /// `DELETE /demands/{demandId}`, of the master: the demand given back.
@@ -212,7 +243,7 @@ impl ArbiterClient {
   pub async fn event_page(&self, query: &EventsQuery) -> CallResult<EventPage> {
     let request = self.request(Method::GET, &["events"]).query(query).header(ACCEPT, "application/json");
 
-    Self::answer(request).await
+    self.answer(request).await
   }
 
   /// `GET /events` of the master as the stream of server-sent events, from the event `query.after` names or
@@ -221,7 +252,7 @@ impl ArbiterClient {
     &self,
     query: &EventsQuery,
   ) -> CallResult<impl Stream<Item = CallResult<Event>> + use<>> {
-    let answer = self.request(Method::GET, &["events"]).query(query).send().await?;
+    let answer = self.sent(self.request(Method::GET, &["events"]).query(query)).await?;
     let status = answer.status();
 
     if !status.is_success() {
@@ -262,7 +293,9 @@ impl ArbiterClient {
 
   /// `GET /tickets/{ticketId}`, of the node arbiter.
   pub async fn ticket(&self, ticket_id: i64, query: &TicketQuery) -> CallResult<Ticket> {
-    Self::answer(self.request(Method::GET, &["tickets", &ticket_id.to_string()]).query(query)).await
+    self
+      .answer(self.request(Method::GET, &["tickets", &ticket_id.to_string()]).query(query))
+      .await
   }
 
   /// `DELETE /tickets/{ticketId}`, of the node arbiter.
