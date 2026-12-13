@@ -31,8 +31,8 @@ const DESCRIPTION: &str = "The card arbiter: the master, one for the system, whi
   of its units; and the node arbiter on every GPU \
   node, which hands out turns on its card as tickets and moves the card's units in and out of its memory. A \
   route's tag names the program that serves it. Bodies are JSON with camelCase keys, times are integers of \
-  epoch milliseconds and spans integers of milliseconds. The master's routes take its bearer token where it \
-  is configured with one; the node arbiter's answer on the node's loopback and take none. Every failure and \
+  epoch milliseconds and spans integers of milliseconds. The master's routes take as the bearer its own token \
+  or the key of a unit that holds the relation the route asks; the node arbiter's answer on the node's loopback and take none. Every failure and \
   refusal is a non-2xx status with a body of `code` and `error`. A page is `items` and `more`. Any other \
   method and path is answered 404 `no-route`.";
 
@@ -115,8 +115,8 @@ pub fn openapi() -> Value {
         "bearer": {
           "type": "http",
           "scheme": "bearer",
-          "description": "The master's token, from the caller's own configuration, where the master is configured \
-            with one.",
+          "description": "The master's token, from the caller's own configuration, where one is set, or the \
+            calling unit's key where the master names an account service.",
         },
       },
     },
@@ -395,7 +395,7 @@ impl Route {
 
     match self.served {
       Served::Node => operation["security"] = json!([]),
-      // Each program answers its health at its own address, the master's taking the token, the node's none.
+      // Each program answers its health at its own address, to a caller with a credential and one without.
       Served::Both => operation["security"] = json!([{}, { "bearer": [] }]),
       Served::Master => {}
     }

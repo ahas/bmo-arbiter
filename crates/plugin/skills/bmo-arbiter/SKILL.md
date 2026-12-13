@@ -60,7 +60,8 @@ arbiter's English sentence. Match on `code`.
 | `no-place` | The service has no place among the node's occupants and cannot take a turn there; read `arbiter_card`'s `occupants` and ask under a service listed, or tell the asker. |
 | `not-found` | The ticket is no longer held: ask for a new one with `arbiter_ticket_take`. For a placement, no placement of that id is kept: read `arbiter_cluster` and request it again if it is still wanted. |
 | `conflict` | The change is not allowed in the member's current state; the sentence says why. Read the state again and act on it. |
-| `unauthorized` | The master's token is missing or wrong; tell the owner. Do not retry. |
+| `unauthorized` | The master's token or a unit's key is missing or wrong; tell the owner. Do not retry. |
+| `forbidden` | The key is no unit's, or its unit holds no relation to the route; tell the owner. Do not retry. |
 | `bad-request` | The arguments are not the shape the tool takes; fix what the sentence names and call again. |
 | an error with no `code` | The program could not be reached. On a machine with no node arbiter nobody shares the card through it: use the card as it comes. |
 

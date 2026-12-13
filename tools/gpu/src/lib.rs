@@ -136,28 +136,9 @@ pub async fn answer_with(
 /// under `token`, where one is given, where the master refuses the key 401 or 403. With none the refusal stands: a
 /// refused caller does not come back naming nothing.
 pub async fn usage_at(base: &str, key: Option<String>, token: Option<String>) -> Result<Usage, String> {
-  let client = |credential: Option<String>| {
-    ArbiterClient::new(base, credential)
-      .map_err(|why| format!("the card master's address does not read: {why}"))
-  };
-  let under_key = key.is_some();
-  let mut asked = client(key.or_else(|| token.clone()))?.usage().await;
-  let refused = matches!(
-    asked,
-    Err(
-      CallError::Answered {
-        status: 401 | 403,
-        ..
-      } | CallError::Unreadable {
-        status: 401 | 403,
-        ..
-      }
-    )
-  );
-  if under_key && refused && token.is_some() {
-    asked = client(token)?.usage().await;
-  }
-  asked.map_err(|failure| match failure {
+  let master = ArbiterClient::under_key(base, key, token)
+    .map_err(|why| format!("the card master's address does not read: {why}"))?;
+  master.usage().await.map_err(|failure| match failure {
     CallError::Transport(why) => {
       format!("the card master does not answer at {base}: {why}")
     }

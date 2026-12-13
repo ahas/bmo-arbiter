@@ -96,13 +96,6 @@ relation = "editor"
 object = "arbiter/demand:*"
 why = "The ear asks for the card a transcription runs on and gives it back."
 
-# The hosted tool bmo/gpu reads the usage of every card.
-[[relation]]
-subject = "service:pocket"
-relation = "viewer"
-object = "arbiter/cluster:*"
-why = "The tool host runs bmo/gpu, which reads the usage of every card."
-
 # No relation: the calls of the master that are not between two principals of the account service, or whose relation
 # the callee's own declaration holds.
 # no relation: the master's calls to the node service (the node list, a node's connection, a node's role) are granted by the node service's own declaration, `service:arbiter` on its objects.
@@ -110,6 +103,7 @@ why = "The tool host runs bmo/gpu, which reads the usage of every card."
 # no relation: the master drives each node arbiter through the node's shell on its loopback, and every process of a node asks the node arbiter there; the node arbiter's routes are the node's loopback alone.
 # no relation: a borrowing engine's head holds a card with the lend key set by hand in the node's lend file, a key of the node arbiter and no call to an account.
 # no relation: the master's standing line in every agent's brain is declared by the brain's holder verb at deploy, the brain's own.
+# no relation: the tool bmo/gpu, run by the tool host, reads the usage under agency's key, judged by the line for `service:agency` on `arbiter/cluster:*`; the tool host itself calls no route of the master.
 # no relation: the tool bmo/gpu is registered with the tool host with a capability list (`room.tools`), which the tool host keeps.
 # no relation: the operator's `place`, `remove`, `install`, `lend` and rules verbs run on the deploying account's own machine, with its settings file and its shell.
 # no relation: the rules file `placements/card-rules.yaml` and the declaration roots are files the deploying account keeps, which the master reads.

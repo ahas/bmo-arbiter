@@ -8,6 +8,8 @@ use std::process::Stdio;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use crate::integration::account::Account;
+use crate::integration::common::{World, slave};
 use crate::support::contract::CONTRACT;
 use axum::Router;
 use axum::extract::{Path, State};
@@ -98,6 +100,8 @@ async fn stand_ins(heard: Heard) -> (String, String) {
 
 /// The command, spoken to line by line.
 struct Server {
+  // The data root the command reads agency's key from, empty unless a key is written into it.
+  data_root: tempfile::TempDir,
   child: Child,
   input: ChildStdin,
   output: Lines<BufReader<ChildStdout>>,
@@ -106,9 +110,22 @@ struct Server {
 
 impl Server {
   fn start(master: &str, card: &str) -> Self {
+    Self::start_under(master, card, None, None)
+  }
+
+  /// The command started with agency's key standing in its data root and the master's token in its environment,
+  /// where each is given.
+  fn start_under(master: &str, card: &str, key: Option<&str>, token: Option<&str>) -> Self {
+    let data_root = tempfile::tempdir().expect("a data root is made");
+    if let Some(key) = key {
+      let identity = data_root.path().join("env/identity");
+      std::fs::create_dir_all(&identity).expect("the key's folder is made");
+      std::fs::write(identity.join("agency.token"), format!("{key}\n")).expect("the key is written");
+    }
     let mut child = Command::new(env!("CARGO_BIN_EXE_bmo-arbiter"))
       .args(["mcp", "--master", master, "--card", card])
-      .env_remove("CARD_MASTER_TOKEN")
+      .env("CARD_MASTER_TOKEN", token.unwrap_or_default())
+      .env("BMO_DATA_DIR", data_root.path())
       .stdin(Stdio::piped())
       .stdout(Stdio::piped())
       .stderr(Stdio::null())
@@ -118,6 +135,7 @@ impl Server {
     let input = child.stdin.take().expect("the command's input is piped");
     let output = BufReader::new(child.stdout.take().expect("the command's output is piped")).lines();
     Self {
+      data_root,
       child,
       input,
       output,
@@ -157,9 +175,21 @@ impl Server {
     self.ask("tools/call", json!({ "name": tool, "arguments": arguments })).await
   }
 
+  async fn initialize(&mut self) -> Value {
+    let started = self
+      .ask(
+        "initialize",
+        json!({ "protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": { "name": "tester", "version": "1" } }),
+      )
+      .await;
+    self.send(json!({ "jsonrpc": "2.0", "method": "notifications/initialized" })).await;
+    started
+  }
+
   async fn stop(mut self) {
     drop(self.input);
     self.child.kill().await.expect("the command is taken down");
+    self.data_root.close().expect("the data root is taken away");
   }
 }
 
@@ -174,17 +204,11 @@ async fn the_server_lists_exactly_the_documented_tools_and_each_calls_its_progra
   let heard: Heard = Arc::default();
   let (master, card_address) = stand_ins(heard.clone()).await;
   let mut server = Server::start(&master, &card_address);
-  let started = server
-    .ask(
-      "initialize",
-      json!({ "protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": { "name": "tester", "version": "1" } }),
-    )
-    .await;
+  let started = server.initialize().await;
   assert_eq!(
     (started["serverInfo"]["name"].clone(), started["serverInfo"]["version"].clone()),
     (json!("bmo-arbiter"), json!(bmo_arbiter_plugin::VERSION))
   );
-  server.send(json!({ "jsonrpc": "2.0", "method": "notifications/initialized" })).await;
 
   let listed = server.ask("tools/list", json!({})).await;
   let names: Vec<&str> = listed["tools"]
@@ -247,5 +271,33 @@ async fn the_server_lists_exactly_the_documented_tools_and_each_calls_its_progra
   assert_eq!(missing["status"], 404);
   let wrong = said(&server.call("arbiter_ticket", json!({ "ticket": 7 })).await);
   assert_eq!(wrong["code"], "bad-request");
+  server.stop().await;
+}
+
+#[tokio::test]
+async fn the_masters_tools_ask_under_agencys_key_and_once_more_under_the_token_where_it_is_refused() {
+  let account = Account::stand(&[("key-agency", "agency")]).await;
+  let world = World::new(json!({ "a": "model" }), &[("a", slave(json!({})))])
+    .with_token("secret")
+    .with_account(&account.address, "key-arbiter")
+    .start();
+  account.declaration().await;
+
+  // The key taken, the key refused with the token behind it, and no key at all.
+  for key in [Some("key-agency"), Some("key-unknown"), None] {
+    let mut server = Server::start_under(&world.base(), &world.base(), key, Some("secret"));
+    server.initialize().await;
+    let cluster = server.call("arbiter_cluster", json!({})).await;
+    assert!(cluster["structuredContent"]["master"].is_object(), "{key:?}: {cluster}");
+    server.stop().await;
+  }
+
+  let asked: Vec<Value> = account.checks().into_iter().map(|check| check["key"].clone()).collect();
+  assert_eq!(asked, [json!("key-agency"), json!("key-unknown")]);
+
+  let mut server = Server::start_under(&world.base(), &world.base(), Some("key-unknown"), None);
+  server.initialize().await;
+  let refused = said(&server.call("arbiter_cluster", json!({})).await);
+  assert_eq!(refused["status"], 403, "a refused key with no token behind it stays refused");
   server.stop().await;
 }

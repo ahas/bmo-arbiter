@@ -96,7 +96,9 @@ its own.
   gives it back with `arbiter_ticket_return`. A tool's input is the route's path and query parameters by
   name, and `body` for a route that takes one; a refusal comes back as a tool error whose text is the
   status, `code` and `error`. The master's tools call the master's address and the node's tools the node
-  arbiter's on the harness's own machine.
+  arbiter's on the harness's own machine. The master's tools ask under agency's key
+  (`env/identity/agency.token` in the data root), and once more under the master's token, where one is given,
+  where the master refuses the key 401 or 403; with no key they ask under the token alone.
 
 ## Settings
 
@@ -116,7 +118,7 @@ platform data root's `env/web.env` and `env/web.token`.
 | `CARD_DECLARATIONS` | the declaration roots, separated by `:` (「Declarations」) | no root, so no service is declared |
 | `CARD_NODE_URL` | the base address of the node service (「The node service」) | none; every verb that reaches a node ends with an error naming the setting |
 | `CARD_NODE_TOKEN` | the node service's bearer token, sent where no account service is named; where one is, the master's own key is sent first and this token only to a node service that refuses the key | empty |
-| `CARD_MASTER_TOKEN` | the bearer token every route of the master takes but the health; the MCP server and the command's `place` and `remove` send it | none: the master answers a call with no credential on its loopback |
+| `CARD_MASTER_TOKEN` | the bearer token every route of the master takes but the health; the command's `place` and `remove` send it, and the MCP server sends it where agency's key does not stand or is refused | none: the master answers a call with no credential on its loopback |
 | `CARD_ACCOUNT_URL` | the account service's address, which the master declares its relations to and asks whom a key belongs to (「Who may call」) | none: the master declares nothing and takes no key |
 | `CARD_ACCOUNT_TOKEN_FILE` | the file holding the account service's bearer token, required where `CARD_ACCOUNT_URL` is set | none |
 | `CARD_RIVAL_UNITS` | user units, separated by spaces, that keep a card lock by rules of their own: `install` refuses a node where one is active, and `lend` stops, disables and removes them | none |
@@ -676,7 +678,7 @@ says, `1` where it ran and failed, `2` where its words do not read; what it prin
 | --- | --- | --- |
 | *(none)* | | stands as the master until a stop drains it (「A stop」) |
 | `--once` | | reads every slave once, prints the cluster as JSON and ends |
-| `mcp` | `[--master <url>] [--card <url>] [--token <token>]` | the harness plugin's MCP server on standard input and output (「The clients and the harness plugin」): the master's tools call `--master`, else `http://127.0.0.1:<CARD_MASTER_PORT>`, with `--token`, else `CARD_MASTER_TOKEN`; the node's tools call `--card`, else `http://127.0.0.1:<CARD_TURN_PORT>` |
+| `mcp` | `[--master <url>] [--card <url>] [--token <token>]` | the harness plugin's MCP server on standard input and output (「The clients and the harness plugin」): the master's tools call `--master`, else `http://127.0.0.1:<CARD_MASTER_PORT>`, under agency's key and then `--token`, else `CARD_MASTER_TOKEN`; the node's tools call `--card`, else `http://127.0.0.1:<CARD_TURN_PORT>` |
 | `check` | | reads the rules and says what they would place where — the claimants, each group with the nodes it chooses, the units and the rules — writing nothing; fails where a unit's `vram_mib` is more than any answering card it may stand on holds once its group's `reserve_mib` is kept back |
 | `push` | `[--node <node> …]` | writes each node whose arbiter answers, or each node named, its part of the rules (「The node files」), and a line of `placements/card-rules.log` |
 | `rules` | `--node <node> --json [--desktop true\|false]` | prints the part of the rules that reaches one node, the JSON a push writes; whether the machine is a desktop is its slave's to say where it answers, else the flag's, else not |
