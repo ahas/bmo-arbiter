@@ -47,7 +47,8 @@ relation = "editor"
 object = "arbiter/placement:*"
 why = "The harness plugin asks the master to place a service on a node or take it off."
 
-# The units that speak or paint on a card ask the master for it.
+# The units that speak or paint on a card ask the master for it, and the voice's install step asks it to place
+# the voice.
 [[relation]]
 subject = "service:voice"
 relation = "viewer"
@@ -59,6 +60,24 @@ subject = "service:voice"
 relation = "editor"
 object = "arbiter/demand:*"
 why = "The voice asks for the card every synthesis is spoken on and gives it back."
+
+[[relation]]
+subject = "service:voice"
+relation = "viewer"
+object = "arbiter/placement:*"
+why = "The voice's install step reads its placement's lines until the placing is done."
+
+[[relation]]
+subject = "service:voice"
+relation = "editor"
+object = "arbiter/placement:*"
+why = "The voice's install step asks the master to place the voice on a node."
+
+[[relation]]
+subject = "service:voice"
+relation = "viewer"
+object = "arbiter/cluster:*"
+why = "The voice's install step reads the cluster to see that the voice stands on that node."
 
 [[relation]]
 subject = "service:paint"

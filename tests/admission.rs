@@ -79,6 +79,34 @@ fn research_is_given_what_it_asks_of_its_demands() {
 }
 
 #[test]
+fn voice_is_given_what_its_install_step_asks() {
+  let lines = designed().unwrap();
+  let holds = |relation: &str, object: &str| {
+    lines
+      .iter()
+      .any(|line| line.subject == "service:voice" && line.relation == relation && line.object == object)
+  };
+  for (relation, object) in [
+    ("viewer", "arbiter/placement:*"),
+    ("editor", "arbiter/placement:*"),
+    ("viewer", "arbiter/cluster:*"),
+  ] {
+    assert!(holds(relation, object), "voice holds no {relation} line on {object}");
+  }
+  for (method, path) in
+    [(Method::POST, "/placements"), (Method::GET, "/placements/7"), (Method::GET, "/cluster")]
+  {
+    let need = need_of(&method, path);
+    let kind = need.object.replace(":all", ":*");
+    assert!(
+      holds(need.relation, &kind),
+      "{method} {path} asks {} and voice holds no line for it",
+      need.relation
+    );
+  }
+}
+
+#[test]
 fn only_the_health_is_given_to_everyone() {
   let lines = designed().unwrap();
   assert!(opens_to_anyone(&lines, "viewer", need_of(&Method::GET, "/health").object));
