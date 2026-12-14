@@ -63,6 +63,22 @@ fn every_route_asks_an_object_the_lines_give_to_someone() {
 }
 
 #[test]
+fn research_is_given_what_it_asks_of_its_demands() {
+  let lines = designed().unwrap();
+  for (method, path) in
+    [(Method::POST, "/demands"), (Method::GET, "/demands/7"), (Method::DELETE, "/demands/7")]
+  {
+    let need = need_of(&method, path);
+    let given = lines.iter().any(|line| {
+      line.subject == "service:research"
+        && line.object == "arbiter/demand:*"
+        && (line.relation == need.relation || line.relation == "editor")
+    });
+    assert!(given, "{method} {path} asks {} and research holds no line for it", need.relation);
+  }
+}
+
+#[test]
 fn only_the_health_is_given_to_everyone() {
   let lines = designed().unwrap();
   assert!(opens_to_anyone(&lines, "viewer", need_of(&Method::GET, "/health").object));

@@ -109,3 +109,11 @@ why = "The ear asks for the card a transcription runs on and gives it back."
 # no relation: the rules file `placements/card-rules.yaml` and the declaration roots are files the deploying account keeps, which the master reads.
 # no relation: the master calls a service's adapter and the services' hooks as processes on the machine, and a strata engine key is strata's.
 # no relation: the services that hand a description of their units in (`PUT /descriptions/<service>`) are not named by the master, which knows no service; each takes the master's token until the deployment gives its unit editor on `arbiter/description:*`.
+
+# --- #4926
+
+[[relation]]
+subject = "service:research"
+relation = "editor"
+object = "arbiter/demand:*"
+why = "Research asks for the card a run's local model needs, reads the demand it holds and gives it back."
