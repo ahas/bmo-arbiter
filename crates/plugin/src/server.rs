@@ -10,7 +10,7 @@ use rmcp::model::{
 use rmcp::service::RequestContext;
 use rmcp::{ErrorData, RoleServer, ServerHandler};
 use schemars::Schema;
-use schemars::generate::SchemaSettings;
+use schemars::generate::{SchemaGenerator, SchemaSettings};
 use serde_json::{Map, Value};
 
 use crate::tools::{ArbiterTool, Clients, ToolFailure, tools};
@@ -49,17 +49,24 @@ impl ArbiterServer {
 }
 
 fn listed(tool: &ArbiterTool) -> Tool {
+  let input = generated(|generator| tool.input(generator));
+  let output = generated(|generator| tool.output(generator));
+  let mut listed = Tool::new(tool.name, tool.description, input);
+
+  listed.output_schema = Some(Arc::new(output));
+  listed
+}
+
+/// The schema `make` writes in a generator of its own, so it carries only the definitions it refers to.
+fn generated(make: impl FnOnce(&mut SchemaGenerator) -> Schema) -> JsonObject {
   let mut generator = SchemaSettings::draft2020_12()
     .for_serialize()
     .with(|settings| settings.meta_schema = None)
     .into_generator();
-  let input = tool.input(&mut generator);
-  let output = tool.output(&mut generator);
+  let schema = make(&mut generator);
   let definitions = generator.take_definitions(true);
-  let mut listed = Tool::new(tool.name, tool.description, standing_alone(input, &definitions));
 
-  listed.output_schema = Some(Arc::new(standing_alone(output, &definitions)));
-  listed
+  standing_alone(schema, &definitions)
 }
 
 /// A schema made to stand on its own: an object at its root, with every definition it refers to beside it.
