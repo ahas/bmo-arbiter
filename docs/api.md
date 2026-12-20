@@ -229,7 +229,7 @@ HTTP on `127.0.0.1:<CARD_MASTER_PORT>`, loopback alone. Any other method and pat
   | Field | Shape |
   | --- | --- |
   | `master` | `version`, `startedAt`, `rulesFile`, `rulesLoadedAt?`, `rulesError?`, `readEveryMs` |
-  | `groups` | each `name`, `pool`, `nodeNames`, `totalMiB`, `freeMiB` |
+  | `groups` | each `name`, `pool`, `nodeNames`, `totalMiB`, `freeMiB`; a node is in the first group that selects it and no other |
   | `nodes` | each `name`, `role?` (the node service's as last read), `desktop`, `link` (`state` `connected` or `lost`, `sinceAt?`, `readAt?`, `lastReadMs?`, `error?`: why the last read gave no card, the shell's error or the slave's answer), `version?` (its slave's), `rules?` (`loadedAt?`, `error?`), `occupants`, `cards` |
   | `nodes[].cards` | each `index`, `name?`, `totalMiB?`, `usedMiB?`, `freeMiB?`, `utilizationPercent?` (the card's use as the driver reports it, 0 to 100, null where it gives no rate), `units`, `turn?` (`serviceName`, `ticketId`, `waitedMs`, `inUse?`), `queue`, `claim?` (`claimantName`, `claimedAt?`), `ram` (`dumpsMiB`, `availableMiB?`, `maxMiB?`, `floorMiB?`, `dump?`), `stage` (`waiting`, `waitingMs`), `store?` (`path`, `bytes`, `extents?`, `slotsUsed`, `bytesUsed`, `error?`), `processes?` |
   | `…units` | each `name` (`<service>/<part>@<node>`), `serviceName`, `part`, `vramMiB`, `state` (`resident`, `ram`, `evicted`, `mixed`), `ramMiB`, `sinceAt?`, `evictable`, `reason?`, `loadMs?`, `unloadMs?`, `kind?` (`resident`, `on-demand`, `fill`), `detail?` (「Unit descriptions」) |

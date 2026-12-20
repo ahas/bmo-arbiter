@@ -21,6 +21,25 @@ async fn asked(world: &World, method: Method, path: &str, body: Option<&str>) ->
 }
 
 #[tokio::test]
+async fn puts_each_node_in_the_first_group_that_selects_it_only() {
+  let world = World::new(
+    json!({ "a": "model", "b": "demo" }),
+    &[("a", slave(json!({}))), ("b", slave(json!({})))],
+  )
+  .with_every_node_grouped()
+  .start();
+  let state = world
+    .state_where("nodes a and b read", |state| connected(state, "a") && connected(state, "b"))
+    .await;
+  let groups = state["groups"].as_array().unwrap();
+  let names = |name: &str| groups.iter().find(|group| group["name"] == name).unwrap()["nodeNames"].clone();
+  assert_eq!(names("compute"), json!(["a"]));
+  assert_eq!(names("other-nodes"), json!(["b"]));
+  let other = groups.iter().find(|group| group["name"] == "other-nodes").unwrap();
+  assert_eq!(other["totalMiB"], json!(11875.0));
+}
+
+#[tokio::test]
 async fn reads_the_nodes_its_groups_choose_and_shows_each_card() {
   let world = World::new(json!({ "a": "model", "desk": null }), &[("a", slave(json!({})))]).start();
   let state = world.state_where("node a read", |state| connected(state, "a")).await;

@@ -2585,7 +2585,9 @@ impl Master {
               role: node.role.clone(),
               desktop: node.desktop,
             };
-            selects(Some(&group.select), &facts)
+            rules
+              .and_then(|rules| rules.group_of(&facts))
+              .is_some_and(|first| std::ptr::eq(first, group))
           })
           .collect();
         let sum = |pick: fn(&CardView) -> Option<Num>| {

@@ -697,7 +697,7 @@ export interface components {
             /** @description Whether anything stands past the last item. */
             more: boolean;
         };
-        /** @description A group of nodes the rules choose, and the memory its cards hold and have free. */
+        /** @description A group of nodes the rules choose, each node in the first group that selects it only, and the memory its cards hold and have free. */
         Group: {
             /** Format: double */
             freeMiB: number;

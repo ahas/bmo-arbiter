@@ -23,7 +23,7 @@ pub struct MasterInfo {
   pub read_every_ms: i64,
 }
 
-/// A group of nodes the rules choose, and the memory its cards hold and have free.
+/// A group of nodes the rules choose, each node in the first group that selects it only, and the memory its cards hold and have free.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct Group {
