@@ -1,8 +1,7 @@
 # The workspace: the master as the package at the root, with the library and the `bmo-arbiter` binary, and the
 # crates it publishes under `crates/`: the client of both programs' routes and the harness plugin. The node
 # arbiter is the Python package in `card/`, which the master uploads to every node; the repository checks and
-# every test live in `tests/`. The version is the repository's one version: 0.1.0 with a revision until the
-# first release (docs/api.md, 「Versions」).
+# every test live in `tests/`. The repository's one version is docs/api.md's, 「Versions」.
 [workspace]
 members = ["crates/client", "crates/plugin", "tools/gpu"]
 resolver = "3"
@@ -78,9 +77,6 @@ gpu-tool = { path = "tools/gpu" }
 httparse = "1.10.1"
 jsonschema.workspace = true
 libc = "0.2.177"
-reqwest.workspace = true
-# The tests that wait run on a paused clock, which moves on whenever nothing else can.
-tokio.workspace = true
 
 [[test]]
 name = "main"

@@ -142,12 +142,6 @@ impl Hands for StandHands {
           nodes: Some(theirs),
           ..AdapterAnswer::default()
         },
-        "health" => AdapterAnswer {
-          ok: true,
-          node,
-          state: Some("running".into()),
-          ..AdapterAnswer::default()
-        },
         _ => AdapterAnswer {
           ok: true,
           node,

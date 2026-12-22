@@ -648,7 +648,6 @@ async fn a_unit_its_slave_brings_back_on_its_own_turn_is_never_restored_by_the_m
   *stand.answer.lock().unwrap() = back;
   master.poll().await;
   assert!(sent(&stand, "restore").is_empty());
-  assert!(master.owes_no_restore());
 }
 
 #[tokio::test]

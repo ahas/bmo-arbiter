@@ -4,7 +4,6 @@
 mod fixtures;
 mod support;
 
-mod account_settings;
 mod admission;
 mod card;
 mod card_wire;

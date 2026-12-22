@@ -3,8 +3,6 @@
 //! them), the arbiter's own tree, and a service's adapter. The master is asked through its own API, as a
 //! reader and a person ask it, and taken down with everything it started.
 
-#![allow(dead_code)]
-
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
@@ -292,13 +290,13 @@ impl World {
     self
   }
 
-  /// The master standing behind a token every route takes.
   /// The master's stop drained for the milliseconds given instead of its own default.
   pub fn with_drain_ms(mut self, drain_ms: u64) -> World {
     self.drain_ms = Some(drain_ms);
     self
   }
 
+  /// The master standing behind a token every route takes.
   pub fn with_token(mut self, token: &str) -> World {
     self.token = Some(token.to_owned());
     self
@@ -521,11 +519,6 @@ impl World {
   /// A path asked once, its status and its whole body.
   pub async fn get(&self, path: &str) -> Option<(u16, String)> {
     self.send(Method::GET, path, None).await
-  }
-
-  /// A body put to a path once, the answer's status and its whole body.
-  pub async fn put(&self, path: &str, body: &str) -> Option<(u16, String)> {
-    self.send(Method::PUT, path, Some(body)).await
   }
 
   /// The first event of the stream of the kinds named, as the master's client reads it.

@@ -106,9 +106,7 @@ its own.
 
 Each setting is read from the environment; `--data-root` and `--code-root` name the first two on the
 command line instead. The deployed unit, `bmo-card-master.service`, sets `BMO_DATA_DIR` to the deployment's
-data root and reads the deployment's own settings from `~/.config/bmo-arbiter/env` where it stands. A
-deployment adds `CARD_ACCOUNT_URL` and `CARD_ACCOUNT_TOKEN_FILE` to that file where it lacks them, from the
-platform data root's `env/web.env` and `env/web.token`.
+data root and reads the deployment's own settings from `~/.config/bmo-arbiter/env` where it stands.
 
 | Environment | Meaning | Where unset |
 | --- | --- | --- |

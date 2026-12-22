@@ -169,8 +169,7 @@ async fn stand(roots: Roots, once_only: bool) -> Result<(), String> {
     code_root: roots.code_root.clone(),
     data_root: roots.data_root.clone(),
   });
-  let world =
-    Arc::new(LiveWorld::new(roots.registry.clone(), roots.code_root.clone()).with_hands(hands.clone()));
+  let world = Arc::new(LiveWorld::new(roots.registry.clone(), roots.code_root.clone(), hands.clone()));
   let master = Master::new(world, rules_path(&roots.data_root), settings.read_every.as_secs_f64());
   if once_only {
     println!("{}", once(master).await);

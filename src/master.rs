@@ -12,10 +12,9 @@ use std::sync::{Arc, Mutex};
 use std::time::{Instant, SystemTime};
 
 use bmo_arbiter_client::card::{Card, CardPlace, CardPlaces, CardUnitChanges, UnitMove};
-use bmo_arbiter_client::cluster::ServiceInstance;
 use bmo_arbiter_client::cluster::{
   CardStage, CardTurn, Cluster, ClusterCard, ClusterNode, ClusterUnit, DeclaredUnit, Group, MasterInfo,
-  NodeLink, Note, OccupantTier, QueuedTicket,
+  NodeLink, Note, OccupantTier, QueuedTicket, ServiceInstance,
 };
 use bmo_arbiter_client::demands::{DemandCard, DemandPool, DemandReason, DemandWait};
 use futures_util::FutureExt;
@@ -592,11 +591,6 @@ impl Master {
   /// How many times the picture has changed: the event stream sends a picture whenever it moves.
   pub fn revision(&self) -> u64 {
     self.revision
-  }
-
-  /// Whether no restore is owed: none tried and failed, and none waiting for its asker's units to leave.
-  pub fn owes_no_restore(&self) -> bool {
-    self.unrestored.is_empty() && self.restore_waits.is_empty()
   }
 
   fn say(&mut self, node: Option<&str>, code: &'static str, text: String) {
@@ -2488,7 +2482,6 @@ impl Master {
     self.unrestored.retain(|(node, ticket)| awaits(nodes.get(node), ticket));
     self.restore_waits.retain(|(node, ticket)| awaits(nodes.get(node), ticket));
 
-    // (node, the unit asked for, what goes, why, its cost)
     // (node, the unit asked for, what goes, why, its cost, the ticket)
     let mut unloads: Vec<(String, String, Vec<String>, String, f64, String)> = Vec::new();
     for (node, ticket, decision) in asked {

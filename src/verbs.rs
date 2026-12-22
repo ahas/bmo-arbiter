@@ -118,7 +118,7 @@ pub async fn reach_nodes(roots: &Roots, named: &[String]) -> Result<Vec<ReachedN
   Ok(reached)
 }
 
-/// The rules as the file stands, with the turn values and the tiers the services' declarations carry, or
+/// The rules as the file stands, with the tiers the services' declarations carry, or
 /// why there are none to go by.
 pub fn standing_rules(roots: &Roots) -> Result<Rules, String> {
   let path = rules_path(&roots.data_root);

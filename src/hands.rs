@@ -37,10 +37,6 @@ impl LiveHands {
   }
 }
 
-fn fault_of(ran: &crate::reach::RunResult) -> String {
-  ran.fault()
-}
-
 /// What an adapter's last line says, or a refusal naming what it wrote instead.
 pub fn answer_of(stdout: &str, code: i32, stderr: &str) -> AdapterAnswer {
   let last = stdout.lines().map(str::trim).rfind(|line| !line.is_empty()).unwrap_or_default();
@@ -93,7 +89,7 @@ impl Hands for LiveHands {
       let shell = self.shell(node).await?;
       let ran = shell.exec(&format!("cat ~/{OCCUPANTS} 2>/dev/null || echo {NONE_MARK}")).await;
       if !ran.ok() {
-        return Err(fault_of(&ran));
+        return Err(ran.fault());
       }
       let text = ran.stdout.trim();
       Ok((text != NONE_MARK).then(|| text.to_owned()))
@@ -109,7 +105,7 @@ impl Hands for LiveHands {
       let shell = self.shell(node).await?;
       let Some(order) = order else {
         let ran = shell.exec(&format!("rm -f ~/{OCCUPANTS}")).await;
-        return if ran.ok() { Ok(()) } else { Err(fault_of(&ran)) };
+        return if ran.ok() { Ok(()) } else { Err(ran.fault()) };
       };
       // A transfer opens the path it is handed with no shell in the way, so it is named from the home.
       let asked = shell.exec("echo HOME=$HOME").await;
@@ -120,7 +116,7 @@ impl Hands for LiveHands {
         .map(str::trim)
         .filter(|home| home.starts_with('/'));
       let Some(home) = home else {
-        return Err(format!("{node} did not answer: {}", fault_of(&asked)));
+        return Err(format!("{node} did not answer: {}", asked.fault()));
       };
       let scratch = tempfile::Builder::new()
         .prefix("bmo-card-occupants-")
@@ -130,14 +126,14 @@ impl Hands for LiveHands {
       std::fs::write(&local, format!("{order}\n")).map_err(|fault| fault.to_string())?;
       let made = shell.exec("mkdir -p ~/.config/bmo-card").await;
       if !made.ok() {
-        return Err(fault_of(&made));
+        return Err(made.fault());
       }
       let carried = shell.upload(&local, &format!("{home}/{OCCUPANTS}.partial")).await;
       if !carried.ok() {
-        return Err(fault_of(&carried));
+        return Err(carried.fault());
       }
       let moved = shell.exec(&format!("mv ~/{OCCUPANTS}.partial ~/{OCCUPANTS}")).await;
-      if moved.ok() { Ok(()) } else { Err(fault_of(&moved)) }
+      if moved.ok() { Ok(()) } else { Err(moved.fault()) }
     })
   }
 

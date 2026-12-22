@@ -93,27 +93,19 @@ impl Settings {
 pub struct LiveWorld {
   registry: Result<NodeRegistry, String>,
   code_root: PathBuf,
-  // The placement's hands, which read the declarations and run the adapters; none where nothing is placed.
-  hands: Option<Arc<dyn Hands>>,
+  // The placement's hands, which read the declarations and run the adapters.
+  hands: Arc<dyn Hands>,
   // The release the code root last named, and its version.
   release: Mutex<Option<(PathBuf, String)>>,
 }
 
 impl LiveWorld {
-  pub fn new(registry: Result<NodeRegistry, String>, code_root: PathBuf) -> Self {
+  pub fn new(registry: Result<NodeRegistry, String>, code_root: PathBuf, hands: Arc<dyn Hands>) -> Self {
     LiveWorld {
       registry,
       code_root,
-      hands: None,
+      hands,
       release: Mutex::default(),
-    }
-  }
-
-  /// The world reading the declarations and running the adapters through the placement's hands.
-  pub fn with_hands(self, hands: Arc<dyn Hands>) -> Self {
-    LiveWorld {
-      hands: Some(hands),
-      ..self
     }
   }
 }
@@ -145,10 +137,7 @@ impl World for LiveWorld {
   }
 
   fn declarations(&self) -> Result<Vec<Declaration>, String> {
-    match &self.hands {
-      Some(hands) => hands.declarations(),
-      None => Ok(Vec::new()),
-    }
+    self.hands.declarations()
   }
 
   fn adapter<'a>(
@@ -159,11 +148,8 @@ impl World for LiveWorld {
     placed: &'a [String],
   ) -> BoxFuture<'a, AdapterAnswer> {
     Box::pin(async move {
-      let Some(hands) = &self.hands else {
-        return AdapterAnswer::refused("no adapter is run here");
-      };
       let say: Say = Arc::new(|line: String| println!("{line}"));
-      hands.adapter(declaration, verb, Some(node), placed, &say).await
+      self.hands.adapter(declaration, verb, Some(node), placed, &say).await
     })
   }
 

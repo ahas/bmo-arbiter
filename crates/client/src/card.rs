@@ -19,19 +19,6 @@ pub enum UnitState {
   Mixed,
 }
 
-impl UnitState {
-  /// The state a word names, or none where it names none.
-  pub fn of_word(word: &str) -> Option<Self> {
-    match word {
-      "resident" => Some(Self::Resident),
-      "ram" => Some(Self::Ram),
-      "evicted" => Some(Self::Evicted),
-      "mixed" => Some(Self::Mixed),
-      _ => None,
-    }
-  }
-}
-
 /// The claim standing on a card: the claimant that takes it outright, and since when.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]

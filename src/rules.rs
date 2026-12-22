@@ -727,17 +727,7 @@ impl Rules {
       occupants: self.occupants.clone(),
       groups: self.groups.iter().filter(|group| selects(Some(&group.select), node)).cloned().collect(),
       units: self.units.iter().filter(|spec| selects(spec.place.as_ref(), node)).cloned().collect(),
-      rules: self
-        .rules
-        .iter()
-        .filter(|rule| {
-          selects(rule.when.on.as_ref(), node)
-            && (rule.place.is_none()
-              || selects(rule.place.as_ref(), node)
-              || selects(rule.when.on.as_ref(), node))
-        })
-        .cloned()
-        .collect(),
+      rules: self.rules.iter().filter(|rule| selects(rule.when.on.as_ref(), node)).cloned().collect(),
       tiers: self.tiers.clone(),
     }
   }

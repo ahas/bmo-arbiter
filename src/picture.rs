@@ -85,16 +85,16 @@ pub struct Stage {
   pub waiting_ms: i64,
 }
 
-/// One card's view; a unit's own fields carry what the master adds to it (`U`).
+/// One card's view.
 #[derive(Debug, Clone, PartialEq)]
-pub struct CardView<U = UnitView> {
+pub struct CardView {
   pub index: u32,
   pub name: Option<String>,
   pub total_mib: Option<Num>,
   pub used_mib: Option<Num>,
   pub free_mib: Option<Num>,
   pub utilization_percent: Option<u32>,
-  pub units: Vec<U>,
+  pub units: Vec<UnitView>,
   pub turn: Option<Turn>,
   pub queue: Vec<TicketView>,
   /// The occupant whose claim on the card stands, and since when.
@@ -123,14 +123,14 @@ pub struct SlaveRules {
 }
 
 #[derive(Debug, Clone, PartialEq)]
-pub struct NodeView<U = UnitView> {
+pub struct NodeView {
   pub name: String,
   pub role: Option<String>,
   pub desktop: bool,
   pub version: Option<String>,
   pub rules: Option<SlaveRules>,
   pub occupants: Vec<String>,
-  pub cards: Vec<CardView<U>>,
+  pub cards: Vec<CardView>,
   pub link: Link,
 }
 
