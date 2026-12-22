@@ -25,6 +25,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import test_card as fixtures  # noqa: E402
 
 card = fixtures.card
+hold_api = fixtures.hold_api
+hold_queue = fixtures.hold_queue
+occupants_mod = fixtures.occupants_mod
 units = fixtures.units
 
 

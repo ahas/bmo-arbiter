@@ -237,7 +237,7 @@ async fn the_install_runs_its_steps_in_order_and_leaves_the_unit_standing() {
   // file is left as it stands, and nothing writes the order or the rules.
   assert!(!at.commands().iter().any(|command| command.ends_with("lend.env")));
   assert!(!at.ran(&format!("disable --now {RIVAL}")));
-  assert!(!at.ran("bmo-card/occupants") && !at.ran("rules.json"));
+  assert!(!at.ran(bmo_arbiter::install::OCCUPANTS_FILE) && !at.ran("rules.json"));
 }
 
 #[tokio::test(start_paused = true)]
