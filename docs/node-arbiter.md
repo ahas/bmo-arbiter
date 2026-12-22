@@ -1,7 +1,7 @@
 # The node arbiter
 
 One process on every GPU node the system puts work on, keeping the rules of that node's card lock. It
-is the package in `card/`, installed by the master's `install` verb (`docs/api.md`, 「The master's
+is the package in `card/`, installed by the master's `install` verb (`docs/api.md`, 「The
 command line」), and it knows none of the services that stand on it: each occupant names itself, the
 node's occupants file says which may be on the card and in what order, the placement rules declare the
 occupants that take the card outright and how each is seen, and the one service that borrows the card
@@ -355,7 +355,7 @@ sequenceDiagram
   back, or is found gone, however long it goes untaken: the card waits for it meanwhile. An occupant that
   asks only as it needs the card finds its turn at its next call, and one that waits after its turn for
   the card's memory to take its model keeps it while it waits.
-- **`403`, no place:** an occupant answers it as the refusal it is, never as a wait; the turn client run
+- **`422` `no-place`:** an occupant answers it as the refusal it is, never as a wait; the turn client run
   as a command ends with code 3 for it.
 - **How a wait is counted:** each ticket ahead holds the card for as long as its service has typically
   held it in use here, a turn already given less what it has used, ten seconds for a service not yet
@@ -622,7 +622,7 @@ no service's own install runs it.
   - the dump store, made in one allocation where it is missing or another size (`docs/placement.md`,
     「The dump store」).
 - **The lend settings** stand in `~/.config/bmo-card/lend.env` (`0600`), written by the `lend` verb alone,
-    which restarts the arbiter to take them up, and left as they stand by `install`.
+  which restarts the arbiter to take them up, and left as they stand by `install`.
 - **Timings** have settings of their own read from the same environment (`docs/api.md`, 「Settings」).
   None is set by the install.
 
@@ -679,21 +679,6 @@ node:
 ## The checks
 
 - `python3 -m unittest discover -s tests/card` on the system Python, which `cargo test` runs as one of its
-  tests: the desktop rule, where a claimant's
-  agent is found, the claimants and placing the rules declare, the occupants file and its history, the
-  keeper, the queue and its API, resting turns and the tickets asking only to rest, a turn kept however
-  long it goes untaken, an asker that leaves giving its ticket back, a claimant's tickets and the one claim
-  they make with its containers and its processes on the card, a process of its unit that claims only on
-  the card, a claim ending at the first look that finds nothing of it, one added to the rules alone, a
-  hold waiting for the hold, the claim and the lock before it, the lend settings and which
-  rules the settings switch on, the lent hold's turn following its engine's use and taken back by the
-  request at its door or on `WANT`, its turn passed at its request boundary, two occupants of one rank
-  taking the card in the order their requests arrived with no measure of time passing a turn, the places
-  of the master's demands holding back the tickets and the turns behind them and a claimant's ticket for
-  no longer than its `waits_behind_s`, and
-  units unloaded where the rules put them, every owner's dumps counted and lowered together; the ranks
-  made by tier from the rules' `tiers`, a lower tier waited for and given way to, and a ticket kept until
-  its holder gives it back; the arbiter started as a process, a call in hand answered as its ticket stands
-  once `SIGTERM` comes, the arbiter ending with `0`, and the next arbiter answering on the same port.
+  tests.
 - On a node: `systemctl --user status bmo-card` stands active, the journal's first line names the lock
   and the rules kept there, and `curl -s http://127.0.0.1:7439/card` there answers the card.

@@ -758,49 +758,34 @@ the pipeline holds them is decided at these points, in order. No measure of time
 
 1. **The engine's head finds its units out and says `WANT`** on each card's hold, with the seconds the
    request has waited (「The lending protocol」). How the head's request waits for a stage is the borrowing
-   engine's own, outside this repository.
-   - `docs/node-arbiter.md`, 「Lending」: "A lent hold whose units are out takes a place in the queue on
-     `WANT` through its own restore … The occupant holding the turn then gives way to it by its own rules:
-     at once if it rests, at its request boundary if it stands at the lend service's rank, never if it
-     stands above."
-2. **The node arbiter queues the engine's restore at the pipeline's rank:** `Card.want` records the
-   request's arrival, `Card._start_wanting` starts `Card._want_back`, which calls `Card.restore` with
-   `waits`, and `Card._take_lock_back` asks `Turns.wait` for the lend service's ticket, backdated by the
-   wait at the owner's door or the `WANT` seconds, saying `QUEUED <position> <seconds>` as its place moves
-   and waiting without bound for its turn. The ticket names the first of the engine's units still out and
-   its size (`need.unitName`, `need.vramMiB`), so the master plans room for it by the rules (step 5); the
-   restore loads every unit the hold has out. A claim standing, or the units already back, ends the attempt
-   (`Card._start_wanting`, `Card._want_back`).
-   - `docs/placement.md`, 「The engine's turn」: "the borrowing engine queues for them through its own
-     restore: a request that finds its units out has the head say `WANT` on each card, so its hold takes a
-     place in each node's queue at the pipeline's rank."
+   engine's own, outside this repository (`docs/node-arbiter.md`, 「Lending」).
+2. **The node arbiter queues the engine's restore at the pipeline's rank:** it records the request's
+   arrival and asks the lend service's ticket, backdated by the wait at the owner's door or the `WANT`
+   seconds, saying `QUEUED <position> <seconds>` as its place moves and waiting without bound for its turn.
+   The ticket names the first of the engine's units still out and its size (`need.unitName`,
+   `need.vramMiB`), so the master plans room for it by the rules (step 5); the restore loads every unit the
+   hold has out. A claim standing, or the units already back, ends the attempt (`docs/placement.md`,
+   「The engine's turn」).
 3. **The node arbiter decides when the pipeline's turn passes.** The queue is ordered by rank and then by
    the arrival of the request each ticket stands for. The pipeline's turn is told to give way (`giveWay`,
    `giveWayFor`) only when a claim stands, when its turn rests, or when an occupant above it waits. To the
    engine's ticket, of its own rank, it passes at its next request boundary, where `nextWaitedMs` answers
    `"keep": false` because the engine's request stands ahead in line. How long the pipeline's turn has been
-   in use does not count.
-   - `docs/node-arbiter.md`, 「One rank taking turns」: "No measure of time passes a turn within a rank."
-4. **The pipeline lets go and gives its ticket back;** `Turns._grant` then grants the engine's ticket,
-   `Card._take_lock_back` takes the lock once whoever holds it lets go, and `Card.restore` loads the
-   units back, saying `RESTORED`. A card without the memory for them makes the restore fail with no room,
-   and `Card._want_back` tries again every two seconds while the `WANT` stands.
-5. **The master never unloads an in-use turn of one rank for the other.** In each round, `Master` plans a
-   ticket's placement and passes it through `turn_gate`: where the card's turn is in use and
-   `Turn::passes_to` says it does not pass to the ticket's service — it passes only to its own service, a
-   turn not in use, or the service it is told to give way to — the decision becomes a hold, its reason
-   "<service>'s turn is in use". So the pipeline's unit is planned onto the cards only once the engine's
-   turn rests on every node of the group (`group_gate`), and the engine's units come back only through
-   step 2, never through a restore the master plans.
-   - The engine's restore ticket is planned by that gate like any other: it names the unit it brings
-     back, so a rule naming the pipeline's units unloads them for it — held, before the turn may pass,
-     with that turn as its reason. What the master unloads there is the pipeline's; the engine's units
-     come back through step 2 alone.
-   - `docs/placement.md`, 「The engine's turn」: "a target whose turn is in use is never unloaded for one of
-     its rank before its turn passes, whatever a rule names: its turn passes to that rank at its holder's
-     request boundary …, by resting, by its holder giving its ticket back once it has emptied the card
-     itself, or by its head saying `QUIET` on a `PASS` …, never on time, and the master unloads only once it
-     has."
+   in use does not count (`docs/node-arbiter.md`, 「One rank taking turns」).
+4. **The pipeline lets go and gives its ticket back;** the engine's ticket is then granted, the node
+   arbiter takes the lock once whoever holds it lets go and loads the units back, saying `RESTORED`. A card
+   without the memory for them makes the restore fail with no room, and it is tried again every two seconds
+   while the `WANT` stands.
+5. **The master never unloads an in-use turn of one rank for the other.** In each round it plans a ticket's
+   placement and holds it where the card's turn is in use and does not pass to the ticket's service — it
+   passes only to its own service, a turn not in use, or the service it is told to give way to — the hold's
+   reason being "<service>'s turn is in use". So the pipeline's unit is planned onto the cards only once
+   the engine's turn rests on every node of the group, and the engine's units come back only through step 2,
+   never through a restore the master plans.
+   - The engine's restore ticket is planned like any other: it names the unit it brings back, so a rule
+     naming the pipeline's units unloads them for it — held, before the turn may pass, with that turn as
+     its reason. What the master unloads there is the pipeline's; the engine's units come back through
+     step 2 alone (`docs/placement.md`, 「The engine's turn」).
 
 So a request of the engine waits for the pipeline's request in hand to end (or for its turn to rest),
 plus the pipeline's dump and the engine's units loading back, however long that takes, the arbiter keeping

@@ -2575,7 +2575,7 @@ def rules(card: Card, lend: Lending | None, lock: Path, env: dict[str, str],
         (f"occupants {' '.join(occupants.order)} from {path}", occupants.run),
         ("the order kept on the lock's holders", Keeper(occupants, lock).run),
         (f"the hold queue on 127.0.0.1:{TURN_PORT}", lambda: serve_turns(turns, TURN_PORT, units_api, stop)),
-        (f"the units{' and the store at ' + str(store.path) if store is not None else ''}", units_api.run),
+        (f"the units and the store at {store.path}", units_api.run),
     ]
     kept.append((f"claims of {' '.join(claimant.name for claimant in card.claimants) or 'the claimants the rules will declare'}",
                  ClaimWatch(lambda: card.claimants, card.claim_started, card.claim_ended, asked=turns.claim_asked,
@@ -2601,14 +2601,11 @@ def rules(card: Card, lend: Lending | None, lock: Path, env: dict[str, str],
 
 
 async def main_async(kept: list[tuple[str, Callable[[], Awaitable[None]]]], lock: Path, stop: Stop) -> None:
-    say(f"card: the lock is {lock}; " + ("; ".join(name for name, _ in kept) if kept else "no rule but the lock itself"))
+    say(f"card: the lock is {lock}; " + "; ".join(name for name, _ in kept))
     loop = asyncio.get_running_loop()
     for sig in (signal.SIGTERM, signal.SIGINT):
         loop.add_signal_handler(sig, stop.signal)
     stopping = asyncio.ensure_future(stop.event.wait())
-    if not kept:
-        await stopping
-        return
     running = [asyncio.ensure_future(run()) for _, run in kept]
     done, _ = await asyncio.wait([*running, stopping], return_when=asyncio.FIRST_COMPLETED)
     if stopping not in done:

@@ -140,25 +140,13 @@ class DeskLock:
             self.fd = None
 
 
-class NoQueue:
-    """The turn of a node that keeps no hold queue: the desktop takes the lock whenever it is free."""
-
-    def want(self) -> bool:
-        return True
-
-    def drop(self) -> None:
-        pass
-
-
 def desk_step(reading: Reading | None, ours_on_card: bool, claimed: bool, desktop: Desktop, desk: DeskLock,
-              counts: bool = True, turn: Any = None) -> None:
+              counts: bool, turn: Any) -> None:
     """One reading weighed and the desktop's lock taken or let go after it. A claimant's claim holds the
     lock from inside this same process, where the kernel's table cannot tell its hold from the desktop's,
     so the two ask each other directly: while a claim stands the desktop's hold is handed over at once and
-    the card's use is the claimant's, never the desktop's. Where the node keeps a hold queue, the desktop
-    waits its turn in it like any occupant (`turn`) before it takes the lock, and gives the turn back with
-    the lock."""
-    turn = turn or NoQueue()
+    the card's use is the claimant's, never the desktop's. The desktop waits its turn in the node's hold queue
+    like any occupant (`turn`) before it takes the lock, and gives the turn back with the lock."""
     if claimed:
         if desk.fd is not None:
             desk.let_go()
@@ -178,8 +166,7 @@ def desk_step(reading: Reading | None, ours_on_card: bool, claimed: bool, deskto
 
 
 async def watch_desktop(nvml: Nvml, desktop: Desktop, desk: DeskLock, claimed: Callable[[], bool],
-                        ours_on_card: Callable[[], bool], counts: Callable[[], bool] = lambda: True,
-                        turn: Any = None) -> None:
+                        ours_on_card: Callable[[], bool], counts: Callable[[], bool], turn: Any) -> None:
     """A reading a second, for the process's life. `ours_on_card` says whether another process holds the
     lock, which is a service of ours on the card; `counts` whether the desktop has a place among the
     node's occupants now."""

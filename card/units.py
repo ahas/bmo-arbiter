@@ -201,14 +201,6 @@ class Store:
             del self.slots[key]
         return bool(gone)
 
-    def forget(self, keep: Callable[[str], bool]) -> None:
-        """Every slot whose key `keep` does not keep given up."""
-        gone = [key for key in self.slots if not keep(key)]
-        for key in gone:
-            del self.slots[key]
-        if gone:
-            self._save()
-
     def _save(self) -> None:
         partial = self.table.with_name(f"{self.table.name}.partial")
         partial.write_text(json.dumps(self.slots, indent=1, sort_keys=True))
@@ -235,13 +227,10 @@ class Buffer:
 
 @dataclass(frozen=True)
 class Stage:
-    """The owner's door: buffers out, whether a use of the card waits there and how long, and the waits
-    so far."""
-    out: int = 0
+    """The owner's door: whether a use of the card waits there and how long, and the waits so far."""
     waiting: bool = False
     waiting_s: float = 0.0
     graphs: int = 0
-    pools_released: int = 0
     waits: int = 0
     waited_s: float = 0.0
 
@@ -260,7 +249,7 @@ def parse_listing(lines: list[str]) -> tuple[list[Buffer], Stage] | None:
             buffers.append(Buffer(int(words[1]), int(words[2]), int(words[3]), int(words[4]), words[5], words[6],
                                   words[7] == "clean", int(words[8]) if len(words) == 9 else 0))
         elif words[0] == "STATE" and len(words) == 8:
-            stage = Stage(int(words[1]), words[2] == "1", float(words[3]), int(words[4]), int(words[5]), int(words[6]), float(words[7]))
+            stage = Stage(words[2] == "1", float(words[3]), int(words[4]), int(words[6]), float(words[7]))
     return buffers, stage
 
 

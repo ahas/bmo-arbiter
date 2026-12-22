@@ -2273,6 +2273,16 @@ class DeskLockTest(unittest.TestCase):
             os.close(other)
 
 
+class OpenTurn:
+    """A hold queue that gives the desktop its turn whenever it asks."""
+
+    def want(self) -> bool:
+        return True
+
+    def drop(self) -> None:
+        pass
+
+
 class ClaimAndDesktopTest(unittest.TestCase):
     def test_a_claim_takes_the_desktops_hold_and_its_use_is_never_the_desktops(self) -> None:
         with tempfile.TemporaryDirectory() as root:
@@ -2280,17 +2290,17 @@ class ClaimAndDesktopTest(unittest.TestCase):
             desktop = watch.Desktop(busy_readings=2)
             desk = watch.DeskLock(path)
             for _ in range(2):
-                watch.desk_step(GAME, False, False, desktop, desk)
+                watch.desk_step(GAME, False, False, desktop, desk, True, OpenTurn())
             self.assertIsNotNone(desk.fd)
 
-            watch.desk_step(GAME, False, True, desktop, desk)
+            watch.desk_step(GAME, False, True, desktop, desk, True, OpenTurn())
             self.assertIsNone(desk.fd)
             claim = os.open(path, os.O_RDWR)
             fcntl.flock(claim, fcntl.LOCK_EX | fcntl.LOCK_NB)
 
             fresh = watch.Desktop(busy_readings=2)
             for _ in range(5):
-                watch.desk_step(GAME, False, True, fresh, desk)
+                watch.desk_step(GAME, False, True, fresh, desk, True, OpenTurn())
             self.assertFalse(fresh.taken)
             self.assertEqual(fresh.streak, 0)
             os.close(claim)
