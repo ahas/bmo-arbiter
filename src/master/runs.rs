@@ -1,10 +1,12 @@
 //! The adapter verbs run beside the rounds, and what each answer does once a round takes it.
 
+use std::panic::AssertUnwindSafe;
+
+use futures_util::FutureExt;
+
 use super::kept::StopKind;
 use super::{Master, Stop, instance_of};
 use crate::placement::{AdapterAnswer, Declaration};
-use futures_util::FutureExt;
-use std::panic::AssertUnwindSafe;
 
 /// An adapter verb running beside the rounds: the service, the node and the verb.
 pub(super) type RunKey = (String, String, &'static str);

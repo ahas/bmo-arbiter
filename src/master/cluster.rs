@@ -1,13 +1,15 @@
 //! The picture `GET /cluster` answers.
 
-use super::{Master, millis};
-use crate::picture::{CardView, NodeView, UnitDetail};
-use crate::rules::Num;
+use std::collections::BTreeMap;
+
 use bmo_arbiter_client::cluster::{
   CardStage, CardTurn, Cluster, ClusterCard, ClusterNode, ClusterUnit, DeclaredUnit, Group, MasterInfo,
   NodeLink, Note, OccupantTier, QueuedTicket, ServiceInstance,
 };
-use std::collections::BTreeMap;
+
+use super::{Master, millis};
+use crate::picture::{CardView, NodeView, UnitDetail};
+use crate::rules::Num;
 
 impl Master {
   /// The whole picture `GET /cluster` answers.

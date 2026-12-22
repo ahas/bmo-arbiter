@@ -1,9 +1,10 @@
 //! What the master keeps beside the rules and reads back at its start: the occupants it stopped, and each
 //! work key's card.
 
+use std::path::{Path, PathBuf};
+
 use super::{Master, Stop};
 use crate::placement::{read_whole, write_whole};
-use std::path::{Path, PathBuf};
 
 // The master's record of the occupants it stopped to yield their card, beside the rules
 // (docs/placement.md, 「Yielding by the process」).

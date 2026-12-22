@@ -1,13 +1,15 @@
 //! The tickets in the slaves' queues: each placed by the rules, and what was unloaded for one loaded back
 //! once it is done.
 
+use std::collections::{BTreeMap, HashMap, HashSet};
+
+use bmo_arbiter_client::card::UnitMove;
+use futures_util::future::join_all;
+
 use super::{Master, asker_of, awaited_ticket, unload_reason};
 use crate::picture::{LinkState, NodeView, TicketView, Turn, UnitPlace, UnitView, plannable};
 use crate::plan::{Decision, Request};
 use crate::rules::Rules;
-use bmo_arbiter_client::card::UnitMove;
-use futures_util::future::join_all;
-use std::collections::{BTreeMap, HashMap, HashSet};
 
 impl Master {
   pub(super) async fn restore_what_is_done(&mut self) {

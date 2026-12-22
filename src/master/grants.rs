@@ -1,6 +1,13 @@
 //! Each demand's cards granted round by round, and what a demand waits on (docs/placement.md,
 //! 「Demands」).
 
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::sync::Arc;
+
+use bmo_arbiter_client::demands::{DemandCard, DemandPool, DemandReason, DemandWait};
+use futures_util::FutureExt;
+use tokio::task::JoinHandle;
+
 use super::kept::{StopKind, WORK_CARDS_KEPT};
 use super::runs::Purpose;
 use super::{Instance, Master, Stop, instance_of, millis};
@@ -8,11 +15,6 @@ use crate::demands::{Book, Demands, Held, Place, Seat};
 use crate::picture::LinkState;
 use crate::placement::{AdapterAnswer, Declaration, Placements, SERVICES_FILE, YieldBy, read_whole};
 use crate::rules::Rules;
-use bmo_arbiter_client::demands::{DemandCard, DemandPool, DemandReason, DemandWait};
-use futures_util::FutureExt;
-use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
-use std::sync::Arc;
-use tokio::task::JoinHandle;
 
 /// Each card of a service's placement by node, with what it is to a demand of it.
 type Openings = Vec<(String, Opening)>;
