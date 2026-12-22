@@ -13,16 +13,14 @@ import json
 import os
 import sys
 import tempfile
-import threading
 import time
 import urllib.error
 import urllib.request
-from http.server import ThreadingHTTPServer
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-import test_card as fixtures  # noqa: E402
+import fixtures  # noqa: E402
 
 card = fixtures.card
 hold_api = fixtures.hold_api
@@ -72,8 +70,7 @@ async def samples(root: Path) -> list[dict]:
                         memory=StandInMemory())
     api.loop = asyncio.get_running_loop()
     await broker.units.refresh()
-    server = ThreadingHTTPServer(("127.0.0.1", 0), hold_api.turns_handler(turns, api))
-    threading.Thread(target=server.serve_forever, daemon=True).start()
+    server = fixtures.serving(hold_api.turns_handler(turns, api))
     base = f"http://127.0.0.1:{server.server_address[1]}"
     said: list[dict] = []
 

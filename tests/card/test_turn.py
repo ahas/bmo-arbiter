@@ -1,0 +1,357 @@
+"""`turn.py`, as a client of the hold queue and run as a command."""
+
+from __future__ import annotations
+
+import fcntl
+import json
+import os
+import signal
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+import unittest
+from http.server import BaseHTTPRequestHandler
+from pathlib import Path
+from unittest.mock import patch
+
+from fixtures import HERE, Clock, TurnsFixture, serve, temp_folder, unanswering_port, until
+
+import hold_api  # noqa: E402
+import hold_queue  # noqa: E402
+import turn  # noqa: E402
+
+
+class TurnClientTest(TurnsFixture, unittest.TestCase):
+    """`turn.py`'s client against the queue's own API, and against a node whose arbiter does not answer it."""
+
+    def test_a_client_rests_its_turn_and_hears_it_is_to_give_way_on_one_held_ask(self) -> None:
+        self.enterContext(patch.object(hold_queue, "TURN_LOOK_S", 0.02))
+        server = serve(self, hold_api.turns_handler(self.turns))
+        holder = turn.TurnClient("voice", port=server.server_address[1])
+        self.assertTrue(holder.ask().turn)
+        self.held = [99]
+        rests = holder.rest()
+        self.assertEqual((rests.turn, rests.resting, rests.give_way_for), (True, True, None))
+        heard: list = []
+        watching = threading.Thread(target=lambda: heard.append(holder.watch(holder.ticket, 10)))
+        asked_at = time.monotonic()
+        watching.start()
+        until(self, lambda: server.in_hand == 1, "the watch never reached the listener")
+        time.sleep(0.05)
+        self.assertEqual(heard, [])
+        self.turns.ask("router")
+        watching.join(10)
+        self.assertLess(time.monotonic() - asked_at, 5)
+        self.assertEqual((heard[0].resting, heard[0].give_way_for), (True, "router"))
+        back = turn.TurnClient("voice", port=server.server_address[1])
+        self.assertFalse(back.ask(rest=True).turn)
+        self.assertTrue(self.turns.tickets[back.ticket].rest)
+
+    def test_a_giving_turn_hears_it_is_to_let_go_and_lets_the_lock_and_the_ticket_go(self) -> None:
+        self.enterContext(patch.object(hold_queue, "TURN_LOOK_S", 0.02))
+        server = serve(self, hold_api.turns_handler(self.turns))
+        lock = temp_folder(self) / ".gpu.lock"
+        client = turn.TurnClient("router", port=server.server_address[1], gives_way_s=7.0)
+        giving = turn.GivingTurn(client, lock)
+        giving.take()
+        self.assertEqual(self.turns.tickets[client.ticket].gives_way_s, 7.0)
+        self.held = [99]
+        giving.check(wait_s=0)
+        self.assertIsNone(giving.asked_for())
+        # An ask held open for ten seconds comes back the moment an occupant above asks for the card.
+        heard = threading.Thread(target=giving.check, kwargs={"wait_s": 10})
+        asked_at = time.monotonic()
+        heard.start()
+        self.turns.ask("voice")
+        heard.join(10)
+        self.assertLess(time.monotonic() - asked_at, 5)
+        self.assertEqual(giving.asked_for(), "voice")
+        ticket = client.ticket
+        giving.let_go()
+        self.assertNotIn(ticket, self.turns.tickets)
+        self.assertIsNotNone(turn.try_lock(lock))
+
+    def test_a_client_is_handed_the_card_when_it_is_given_back_and_asks_whether_it_keeps_it(self) -> None:
+        self.enterContext(patch.object(turn, "AGAIN_S", 0.02))
+        server = serve(self, hold_api.turns_handler(self.turns))
+        port = server.server_address[1]
+        holder = turn.TurnClient("voice", port=port)
+        self.assertTrue(holder.ask().turn)
+        self.held = [99]
+        self.assertTrue(holder.keep(0.0))
+        waiter = turn.TurnClient("router", port=port)
+        lock = temp_folder(self) / ".gpu.lock"
+        took: list[float] = []
+
+        def waits() -> None:
+            fd = turn.hold(waiter, lock)
+            took.append(time.monotonic())
+            os.close(fd)
+
+        waiting = threading.Thread(target=waits)
+        waiting.start()
+        until(self, lambda: server.in_hand == 1, "the waiter never reached the listener")
+        time.sleep(0.05)
+        self.assertEqual(took, [])
+        # voice stands above router here, so the holder keeps the card until it has nothing left.
+        self.assertTrue(holder.keep(0.0))
+        self.held = []
+        let_go = time.monotonic()
+        holder.give_back()
+        waiting.join(5.0)
+        self.assertTrue(took and took[0] - let_go < 0.5)
+
+    def test_a_live_arbiter_that_answers_a_fault_keeps_the_waiter_in_the_queue(self) -> None:
+        self.enterContext(patch.object(turn, "AGAIN_S", 0.02))
+        """The stall on the node, reproduced: an arbiter that answers, but not with a ticket, is not a node
+        with no arbiter. The waiter asks again and never takes the lock outside the queue while another
+        occupant holds it, however long that takes; once a ticket is answered it is granted through the
+        queue as any other."""
+
+        turns = self.turns
+
+        class Stub(BaseHTTPRequestHandler):
+            faulting = True
+            faults = 0
+
+            def fault(self) -> None:
+                type(self).faults += 1
+                self.send_json(503, {"code": "failed", "error": "the arbiter cannot answer now"})
+
+            def send_json(self, status: int, body: dict) -> None:
+                data = json.dumps(body).encode()
+                self.send_response(status)
+                self.send_header("content-type", "application/json")
+                self.send_header("content-length", str(len(data)))
+                self.end_headers()
+                self.wfile.write(data)
+
+            def ticket_id(self) -> int | None:
+                try:
+                    return int(self.path.split("?")[0].strip("/").split("/")[1])
+                except (IndexError, ValueError):
+                    return None
+
+            def do_POST(self) -> None:  # noqa: N802
+                asked = json.loads(self.rfile.read(int(self.headers.get("content-length") or 0)) or b"{}")
+                if type(self).faulting:
+                    return self.fault()
+                answered = turns.ask(asked["serviceName"])
+                self.send_json(201 if answered["turn"] else 202, answered)
+
+            def do_GET(self) -> None:  # noqa: N802
+                if type(self).faulting:
+                    return self.fault()
+                answered = turns.again(self.ticket_id())
+                if answered is None:
+                    return self.send_json(404, {"code": "not-found", "error": "no ticket is held"})
+                self.send_json(200, answered)
+
+            def do_DELETE(self) -> None:  # noqa: N802
+                turns.done(self.ticket_id())
+                self.send_response(204)
+                self.send_header("content-length", "0")
+                self.end_headers()
+
+            def log_message(self, *args: object) -> None:
+                pass
+
+        server = serve(self, Stub)
+        port = server.server_address[1]
+
+        self.occupants.path.write_text("desktop voice router *\n")
+        self.occupants.read()
+        lock = temp_folder(self) / ".gpu.lock"
+        # Another occupant holds the card lock, and the queue sees it held.
+        holding = os.open(lock, os.O_RDWR | os.O_CREAT, 0o666)
+        fcntl.flock(holding, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        self.addCleanup(os.close, holding)
+        voice = self.turns.ask("voice")
+        self.assertTrue(voice["turn"])
+        self.held = [99]
+
+        took: list[int] = []
+
+        def waits() -> None:
+            took.append(turn.hold(turn.TurnClient("song", port=port), lock))
+
+        def two_more_faults() -> None:
+            seen = Stub.faults
+            until(self, lambda: Stub.faults >= seen + 2, "the waiter stopped asking")
+
+        waiting = threading.Thread(target=waits, daemon=True)
+        waiting.start()
+        two_more_faults()
+        self.assertEqual(took, [])
+        # The ask is answered with a fault, so no ticket of the waiter stands.
+        self.assertNotIn("song", [one.service for one in self.turns.tickets.values()])
+
+        # The holder lets the lock go, and the arbiter still answers only a fault: the waiter asks again
+        # and does not take the lock outside its queue.
+        fcntl.flock(holding, fcntl.LOCK_UN)
+        two_more_faults()
+        self.assertEqual(took, [])
+
+        # The arbiter answers a ticket, and the card is free: the turn is granted through the queue.
+        Stub.faulting = False
+        self.held = []
+        self.turns.done(voice["id"])
+        waiting.join(5.0)
+        self.assertTrue(took)
+        song = [one for one in self.turns.state()["queue"] if one["serviceName"] == "song"]
+        self.assertTrue(song and song[0]["turn"])
+        os.close(took[0])
+
+    def test_only_a_node_where_nothing_answers_gives_the_lock_as_it_comes(self) -> None:
+        self.occupants.path.write_text("desktop voice router *\n")
+        self.occupants.read()
+        lock = temp_folder(self) / ".gpu.lock"
+        # Nothing listens at the arbiter's address: the node keeps no queue.
+        client = turn.TurnClient("song", port=unanswering_port(self))
+        self.assertIsNone(client.ask())
+        fd = turn.hold(client, lock)
+        self.assertIsNotNone(fd)
+        os.close(fd)
+
+    def test_quiet_waits_for_the_card_to_stand_unasked_on_end(self) -> None:
+        clock = Clock()
+        states = iter([{"lockHeldBy": [9], "queue": []}, {"lockHeldBy": [], "queue": []},
+                       {"lockHeldBy": [], "queue": [{"serviceName": "voice"}]}] + [{"lockHeldBy": [], "queue": []}] * 40)
+
+        class Asked:
+            def state(self) -> dict | None:
+                return next(states)
+
+        def sleep(seconds: float) -> None:
+            clock.now += seconds
+
+        turn.quiet(Asked(), 10.0, every_s=1.0, clock=clock, sleep=sleep)
+        self.assertEqual(clock.now, 12.0)
+
+        class Silent:
+            def state(self) -> None:
+                return None
+
+        turn.quiet(Silent(), 10.0, clock=clock, sleep=sleep)
+        self.assertEqual(clock.now, 12.0)
+
+        # A holder resting on the card keeps the lock, and the card stands quiet all the same.
+        resting = iter([{"busy": True, "lockHeldBy": [9], "queue": [{"serviceName": "router"}]}] * 2
+                       + [{"busy": False, "lockHeldBy": [9], "queue": [{"serviceName": "router", "resting": True}]}] * 40)
+
+        class Resting:
+            def state(self) -> dict | None:
+                return next(resting)
+
+        clock.now = 0.0
+        turn.quiet(Resting(), 10.0, every_s=1.0, clock=clock, sleep=sleep)
+        self.assertEqual(clock.now, 11.0)
+
+
+class TurnCommandTest(unittest.TestCase):
+    """`turn.py` run as a command, against a node whose arbiter does not answer: a stop it is sent reaches the
+    command once and is waited out, and an interrupt meant for the command is left to it."""
+
+    # The command: says it stands, counts the SIGTERMs it hears, and ends with 7 a while after the first.
+    COMMAND = (
+        "import signal, sys, time\n"
+        "heard = []\n"
+        "signal.signal(signal.SIGTERM, lambda *_: heard.append(1))\n"
+        "open(sys.argv[1], 'w').write('up')\n"
+        "while not heard:\n"
+        "    time.sleep(0.02)\n"
+        "time.sleep(0.1)\n"
+        "open(sys.argv[2], 'w').write(str(len(heard)))\n"
+        "sys.exit(7)\n"
+    )
+
+    # A command that leaves SIGTERM to its default, so a stop ends it by the signal.
+    UNCAUGHT = (
+        "import sys, time\n"
+        "open(sys.argv[1], 'w').write('up')\n"
+        "while True:\n"
+        "    time.sleep(0.02)\n"
+    )
+
+    def run_turn(self, folder: Path, *extra: str, command: str = COMMAND) -> subprocess.Popen:
+        env = {**os.environ, "CARD_TURN_PORT": str(unanswering_port(self))}
+        process = subprocess.Popen([sys.executable, str(HERE / "turn.py"), "--service", "tester", "--lock",
+                                    str(folder / "lock"), *extra, "--", sys.executable, "-c", command,
+                                    str(folder / "up"), str(folder / "heard")], env=env)
+        self.addCleanup(lambda: process.poll() is None and process.kill())
+        deadline = time.monotonic() + 20
+        while not (folder / "up").exists():
+            self.assertLess(time.monotonic(), deadline, "the command did not start")
+            time.sleep(0.02)
+        return process
+
+    def test_a_stop_reaches_the_command_once_and_is_waited_out(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            process = self.run_turn(folder)
+            process.send_signal(signal.SIGTERM)
+            self.assertEqual(process.wait(timeout=20), 7)
+            self.assertEqual((folder / "heard").read_text(), "1")
+
+    def test_a_command_a_stop_ends_by_its_signal_ends_turn_by_the_same_signal(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            process = self.run_turn(folder, command=self.UNCAUGHT)
+            process.send_signal(signal.SIGTERM)
+            self.assertEqual(process.wait(timeout=20), -signal.SIGTERM)
+            fd = os.open(folder / "lock", os.O_RDWR)
+            try:
+                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            finally:
+                os.close(fd)
+
+    def test_the_card_is_lent_and_taken_back_while_the_command_runs(self) -> None:
+        def state_is(path: Path, word: str) -> None:
+            deadline = time.monotonic() + 20
+            while not (path.exists() and path.read_text().strip() == word):
+                self.assertLess(time.monotonic(), deadline, f"the state never read {word}")
+                time.sleep(0.02)
+
+        def lock_free(path: Path) -> bool:
+            fd = os.open(path, os.O_RDWR)
+            try:
+                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                fcntl.flock(fd, fcntl.LOCK_UN)
+                return True
+            except BlockingIOError:
+                return False
+            finally:
+                os.close(fd)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            state = folder / "run" / "tester.turn"
+            process = self.run_turn(folder, "--state", str(state))
+            state_is(state, "held")
+            self.assertFalse(lock_free(folder / "lock"))
+            process.send_signal(signal.SIGUSR1)
+            state_is(state, "lent")
+            self.assertTrue(lock_free(folder / "lock"))
+            process.send_signal(signal.SIGUSR2)
+            state_is(state, "held")
+            self.assertFalse(lock_free(folder / "lock"))
+            self.assertIsNone(process.poll())
+            process.send_signal(signal.SIGTERM)
+            self.assertEqual(process.wait(timeout=20), 7)
+            self.assertFalse(state.exists())
+
+    def test_an_interrupt_is_left_to_the_command(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            process = self.run_turn(folder)
+            process.send_signal(signal.SIGINT)
+            time.sleep(0.1)
+            self.assertIsNone(process.poll())
+            process.send_signal(signal.SIGTERM)
+            self.assertEqual(process.wait(timeout=20), 7)
+
+
+if __name__ == "__main__":
+    unittest.main()
