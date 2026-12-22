@@ -242,6 +242,14 @@ fn an_occupant_or_a_group_without_a_required_key_is_refused_naming_it_and_the_ke
       "tier",
       "occupants:\n  - { name: joy, claims: true, first: true, seen_by: { tickets: true }, ram_free: 0 }\n",
     ),
+    (
+      "ram_free",
+      "occupants:\n  - { name: joy, claims: true, first: true, tier: 0, seen_by: { tickets: true } }\n",
+    ),
+    (
+      "ram_free",
+      "occupants:\n  - { name: joy, claims: true, first: true, tier: 0, seen_by: { tickets: true }, ram_free: }\n",
+    ),
   ] {
     let fault = refusal(text);
     assert!(
@@ -259,19 +267,4 @@ fn a_size_or_a_cap_left_null_is_refused_rather_than_read_as_nought() {
   assert!(fault.contains("units[0].vram_mib must be given for unit voice/x"), "{fault}");
   let fault = refusal("nodes:\n  - name: g\n    select: {}\n    reserve_mib: 0\n    ram_max_gib:\n");
   assert!(fault.contains("nodes[0].ram_max_gib must be given for node group g"), "{fault}");
-}
-
-const CLAIMANT: &str =
-  "occupants:\n  - { name: joy, claims: true, first: true, tier: 0, seen_by: { tickets: true }";
-
-#[test]
-fn ram_free_left_out_is_refused_naming_the_occupant_and_the_key() {
-  let fault = refusal(&format!("{CLAIMANT} }}\n"));
-  assert!(fault.contains("occupants[0].ram_free must be given for occupant joy"), "{fault}");
-}
-
-#[test]
-fn ram_free_left_null_is_refused_naming_the_occupant_and_the_key() {
-  let fault = refusal(&format!("{CLAIMANT}, ram_free: }}\n"));
-  assert!(fault.contains("occupants[0].ram_free must be given for occupant joy"), "{fault}");
 }

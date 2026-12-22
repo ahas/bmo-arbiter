@@ -12,14 +12,6 @@ use serde_json::{Value, json};
 
 use crate::support::contract::holds_to_contract;
 
-/// A route asked once, its answer held to the document, its status and its JSON.
-async fn asked(world: &World, method: Method, path: &str, body: Option<&str>) -> (u16, Value) {
-  let (status, said) = world.send(method.clone(), path, body).await.expect("the master answers");
-  let said: Value = if said.is_empty() { Value::Null } else { serde_json::from_str(&said).unwrap() };
-  holds_to_contract(method.as_str(), path, status, &said);
-  (status, said)
-}
-
 #[tokio::test]
 async fn puts_each_node_in_the_first_group_that_selects_it_only() {
   let world = World::new(
@@ -37,6 +29,8 @@ async fn puts_each_node_in_the_first_group_that_selects_it_only() {
   assert_eq!(names("other-nodes"), json!(["b"]));
   let other = groups.iter().find(|group| group["name"] == "other-nodes").unwrap();
   assert_eq!(other["totalMiB"], json!(11875.0));
+  let listed: Vec<Value> = nodes(&state).iter().map(|node| node["name"].clone()).collect();
+  assert_eq!(listed, [json!("a"), json!("b")]);
 }
 
 #[tokio::test]
@@ -70,14 +64,14 @@ async fn reads_the_nodes_its_groups_choose_and_shows_each_card() {
   );
   assert_eq!(nodes(&state)[0]["version"], "abc123");
 
-  assert_eq!(asked(&world, Method::GET, "/cluster", None).await.0, 200);
-  let (status, health) = asked(&world, Method::GET, "/health", None).await;
+  assert_eq!(world.asked(Method::GET, "/cluster", None, None).await.0, 200);
+  let (status, health) = world.asked(Method::GET, "/health", None, None).await;
   assert_eq!(
     (status, health["ready"].clone(), health["reason"].clone()),
     (200, json!(true), Value::Null)
   );
   for (method, path) in [(Method::GET, "/nowhere"), (Method::GET, "/state"), (Method::POST, "/cluster")] {
-    let (status, body) = asked(&world, method, path, None).await;
+    let (status, body) = world.asked(method, path, None, None).await;
     assert_eq!((status, body["code"].as_str()), (404, Some("no-route")), "{path}: {body}");
   }
 }
@@ -104,9 +98,9 @@ async fn the_cluster_streams_as_numbered_events_resumed_within_the_window_or_rea
   holds_to_contract("get", "/events", 200, &polled);
   assert_eq!(polled["items"][0]["id"], event.id);
   // a number this run never gave is outside the window
-  let (status, gone) = asked(&world, Method::GET, "/events?after=1", None).await;
+  let (status, gone) = world.asked(Method::GET, "/events?after=1", None, None).await;
   assert_eq!((status, gone["code"].as_str()), (410, Some("gone")));
-  let (status, wrong) = asked(&world, Method::GET, "/events?kinds=nothing.changed", None).await;
+  let (status, wrong) = world.asked(Method::GET, "/events?kinds=nothing.changed", None, None).await;
   assert_eq!((status, wrong["code"].as_str()), (400, Some("bad-request")));
 }
 
@@ -141,7 +135,7 @@ async fn the_usage_reads_each_cards_use_holder_engine_and_waiters() {
   )
   .start();
   world.state_where("node a read", |state| connected(state, "a")).await;
-  let (status, usage) = asked(&world, Method::GET, "/usage", None).await;
+  let (status, usage) = world.asked(Method::GET, "/usage", None, None).await;
   assert_eq!(status, 200);
   let node = &usage["nodes"][0];
   assert_eq!((node["nodeName"].as_str(), node["connected"].as_bool()), (Some("a"), Some(true)));
@@ -178,7 +172,7 @@ async fn the_usage_says_a_node_the_master_does_not_reach() {
       nodes(state).iter().any(|node| node["name"] == "a" && node["link"]["state"] == "lost")
     })
     .await;
-  let (status, usage) = asked(&world, Method::GET, "/usage", None).await;
+  let (status, usage) = world.asked(Method::GET, "/usage", None, None).await;
   assert_eq!(status, 200);
   let node = &usage["nodes"][0];
   assert_eq!((node["nodeName"].as_str(), node["connected"].as_bool()), (Some("a"), Some(false)));
@@ -306,14 +300,16 @@ async fn a_service_hands_in_its_units_description_which_the_master_keeps_and_sho
   world.state_where("node a read", |state| connected(state, "a")).await;
   let description = json!({ "units": { "model/weights@a": { "blocks": { "from": 0, "to": 17 }, "output": true, "mtp": false, "fullAttention": null } } });
 
-  let (status, body) =
-    asked(&world, Method::PUT, "/descriptions/model", Some(&description.to_string())).await;
+  let (status, body) = world
+    .asked(Method::PUT, "/descriptions/model", None, Some(&description.to_string()))
+    .await;
 
   assert_eq!((status, &body), (201, &description));
   let kept: Value = serde_json::from_str(&world.read("data/placements/card-units/model.json")).unwrap();
   assert_eq!(kept, description);
   assert_eq!(
-    asked(&world, Method::PUT, "/descriptions/model", Some(&description.to_string()))
+    world
+      .asked(Method::PUT, "/descriptions/model", None, Some(&description.to_string()))
       .await
       .0,
     200
@@ -328,22 +324,10 @@ async fn a_service_hands_in_its_units_description_which_the_master_keeps_and_sho
     ("/descriptions/model", "{ not json".to_owned(), (400, "bad-request")),
     ("/descriptions/voice", description.to_string(), (422, "bad-field")),
   ] {
-    let (status, said) = asked(&world, Method::PUT, path, Some(&body)).await;
+    let (status, said) = world.asked(Method::PUT, path, None, Some(&body)).await;
     assert_eq!((status, said["code"].as_str().unwrap()), answer, "{path}: {said}");
   }
   assert!(!world.root().join("data/placements/card-units/voice.json").exists());
-}
-
-#[tokio::test]
-async fn the_node_services_nodes_are_read_in_its_lists_order() {
-  let world =
-    World::new(json!({ "a": "model", "b": null }), &[("a", slave(json!({}))), ("b", slave(json!({})))])
-      .start();
-  let state = world
-    .state_where("both nodes", |state| connected(state, "a") && connected(state, "b"))
-    .await;
-  let names: Vec<Value> = nodes(&state).iter().map(|node| node["name"].clone()).collect();
-  assert_eq!(names, [json!("a"), json!("b")]);
 }
 
 #[tokio::test]
@@ -352,7 +336,7 @@ async fn a_placement_is_answered_as_queued_and_followed_on_the_member_and_the_st
   world.state_where("node a read", |state| connected(state, "a")).await;
   let ask = json!({ "kind": "place", "serviceName": "absent", "nodeName": "a" }).to_string();
 
-  let (status, made) = asked(&world, Method::POST, "/placements", Some(&ask)).await;
+  let (status, made) = world.asked(Method::POST, "/placements", None, Some(&ask)).await;
 
   assert_eq!(
     (status, made["state"].clone(), made["lines"].clone()),
@@ -361,7 +345,7 @@ async fn a_placement_is_answered_as_queued_and_followed_on_the_member_and_the_st
   let id = made["id"].as_i64().unwrap();
   let until = std::time::Instant::now() + std::time::Duration::from_secs(30);
   let ended = loop {
-    let (status, now) = asked(&world, Method::GET, &format!("/placements/{id}"), None).await;
+    let (status, now) = world.asked(Method::GET, &format!("/placements/{id}"), None, None).await;
     assert_eq!(status, 200);
     if now["state"] == "failed" || now["state"] == "done" {
       break now;
@@ -373,9 +357,9 @@ async fn a_placement_is_answered_as_queued_and_followed_on_the_member_and_the_st
   assert_eq!(ended["state"], "failed");
   assert!(ended["failure"].as_str().is_some_and(|why| !why.is_empty()), "{ended}");
   assert!(ended["endedAt"].as_i64().is_some(), "{ended}");
-  let (status, missing) = asked(&world, Method::GET, &format!("/placements/{}", id + 1000), None).await;
+  let (status, missing) = world.asked(Method::GET, &format!("/placements/{}", id + 1000), None, None).await;
   assert_eq!((status, missing["code"].as_str()), (404, Some("not-found")));
-  let (status, wrong) = asked(&world, Method::POST, "/placements", Some(r#"{"kind":"move"}"#)).await;
+  let (status, wrong) = world.asked(Method::POST, "/placements", None, Some(r#"{"kind":"move"}"#)).await;
   assert_eq!((status, wrong["code"].as_str()), (400, Some("bad-request")));
 }
 
@@ -384,9 +368,9 @@ async fn a_master_with_a_token_answers_every_route_but_the_health_only_to_a_call
   let world = World::new(json!({ "a": "model" }), &[("a", slave(json!({})))])
     .with_token("secret")
     .start();
-  let (status, said) = asked(&world, Method::GET, "/cluster", None).await;
+  let (status, said) = world.asked(Method::GET, "/cluster", None, None).await;
   assert_eq!((status, said["code"].as_str()), (401, Some("unauthorized")));
-  let (status, said) = asked(&world, Method::GET, "/health", None).await;
+  let (status, said) = world.asked(Method::GET, "/health", None, None).await;
   assert_eq!((status, said["ready"].as_bool()), (200, Some(true)));
   let held = reqwest::Client::new()
     .get(format!("{}/cluster", world.base()))
@@ -413,34 +397,40 @@ async fn a_demand_is_granted_waits_in_line_while_its_card_is_in_use_and_is_given
     })
     .await;
   let (status, refused) =
-    asked(&world, Method::POST, "/demands", Some(r#"{"serviceName":"absent"}"#)).await;
+    world.asked(Method::POST, "/demands", None, Some(r#"{"serviceName":"absent"}"#)).await;
   assert_eq!((status, refused["code"].as_str()), (422, Some("no-place")));
-  let (status, refused) =
-    asked(&world, Method::POST, "/demands", Some(r#"{"serviceName":"demo","within":7}"#)).await;
+  let (status, refused) = world
+    .asked(Method::POST, "/demands", None, Some(r#"{"serviceName":"demo","within":7}"#))
+    .await;
   assert_eq!((status, refused["code"].as_str()), (404, Some("not-found")));
 
   for pool in [r#"{"key":"","cards":1}"#, r#"{"key":"k","cards":0}"#] {
     let body = format!(r#"{{"serviceName":"demo","pool":{pool}}}"#);
-    let (status, refused) = asked(&world, Method::POST, "/demands", Some(&body)).await;
+    let (status, refused) = world.asked(Method::POST, "/demands", None, Some(&body)).await;
     assert_eq!((status, refused["code"].as_str()), (400, Some("bad-request")), "{pool}");
   }
-  let (status, refused) =
-    asked(&world, Method::POST, "/demands", Some(r#"{"serviceName":"demo","leaseMs":0}"#)).await;
+  let (status, refused) = world
+    .asked(Method::POST, "/demands", None, Some(r#"{"serviceName":"demo","leaseMs":0}"#))
+    .await;
   assert_eq!((status, refused["code"].as_str()), (400, Some("bad-request")));
 
   // The service is brought up on a for the first; the answer is held open until it is granted.
-  let (status, first) = asked(
-    &world,
-    Method::POST,
-    "/demands",
-    Some(r#"{"serviceName":"demo","workKey":"k","leaseMs":3600000,"waitMs":10000}"#),
-  )
-  .await;
+  let (status, first) = world
+    .asked(
+      Method::POST,
+      "/demands",
+      None,
+      Some(r#"{"serviceName":"demo","workKey":"k","leaseMs":3600000,"waitMs":10000}"#),
+    )
+    .await;
   let first_id = first["id"].as_i64().unwrap();
   let first = if status == 201 {
     first
   } else {
-    asked(&world, Method::GET, &format!("/demands/{first_id}?waitMs=10000"), None).await.1
+    world
+      .asked(Method::GET, &format!("/demands/{first_id}?waitMs=10000"), None, None)
+      .await
+      .1
   };
   assert_eq!(
     (
@@ -454,37 +444,41 @@ async fn a_demand_is_granted_waits_in_line_while_its_card_is_in_use_and_is_given
   // Granted, it is answered at once however long the read asks to be held.
   let began = std::time::Instant::now();
   let (status, again) =
-    asked(&world, Method::GET, &format!("/demands/{first_id}?waitMs=10000"), None).await;
+    world.asked(Method::GET, &format!("/demands/{first_id}?waitMs=10000"), None, None).await;
   assert_eq!((status, again["state"].as_str()), (200, Some("granted")));
   assert!(began.elapsed() < Duration::from_secs(1), "{:?}", began.elapsed());
   assert_eq!((again["rank"].as_u64(), again["pool"].as_str()), (Some(1), None));
   // A caller standing on the card asks to be held until it moves.
   let began = std::time::Instant::now();
-  let (status, watched) =
-    asked(&world, Method::GET, &format!("/demands/{first_id}?waitMs=300&watch=true"), None).await;
+  let (status, watched) = world
+    .asked(Method::GET, &format!("/demands/{first_id}?waitMs=300&watch=true"), None, None)
+    .await;
   assert_eq!((status, watched["state"].as_str()), (200, Some("granted")));
   assert!(began.elapsed() >= Duration::from_millis(300), "{:?}", began.elapsed());
 
   // The one card is in use: the next waits, its answer held only as long as asked, and it stands.
-  let (status, second) = asked(&world, Method::POST, "/demands", Some(r#"{"serviceName":"demo"}"#)).await;
+  let (status, second) =
+    world.asked(Method::POST, "/demands", None, Some(r#"{"serviceName":"demo"}"#)).await;
   assert_eq!((status, second["state"].as_str()), (202, Some("waiting")));
   let second_id = second["id"].as_i64().unwrap();
   let began = std::time::Instant::now();
-  let (status, still) = asked(&world, Method::GET, &format!("/demands/{second_id}?waitMs=300"), None).await;
+  let (status, still) =
+    world.asked(Method::GET, &format!("/demands/{second_id}?waitMs=300"), None, None).await;
   assert!(began.elapsed() >= Duration::from_millis(300), "{:?}", began.elapsed());
   assert_eq!(
     (status, still["state"].as_str(), still["reason"]["code"].as_str()),
     (200, Some("waiting"), Some("in-use"))
   );
-  let (status, all) = asked(&world, Method::GET, "/demands", None).await;
+  let (status, all) = world.asked(Method::GET, "/demands", None, None).await;
   assert_eq!((status, all["items"].as_array().map(Vec::len)), (200, Some(2)));
 
   // Given back by its caller, the card goes to the one waiting.
-  assert_eq!(asked(&world, Method::DELETE, &format!("/demands/{first_id}"), None).await.0, 204);
-  let (status, granted) =
-    asked(&world, Method::GET, &format!("/demands/{second_id}?waitMs=10000"), None).await;
+  assert_eq!(world.asked(Method::DELETE, &format!("/demands/{first_id}"), None, None).await.0, 204);
+  let (status, granted) = world
+    .asked(Method::GET, &format!("/demands/{second_id}?waitMs=10000"), None, None)
+    .await;
   assert_eq!((status, granted["state"].as_str()), (200, Some("granted")));
-  let (status, gone) = asked(&world, Method::DELETE, &format!("/demands/{first_id}"), None).await;
+  let (status, gone) = world.asked(Method::DELETE, &format!("/demands/{first_id}"), None, None).await;
   assert_eq!((status, gone["code"].as_str()), (404, Some("not-found")));
   let state = world
     .state_where("the demand shown", |state| {

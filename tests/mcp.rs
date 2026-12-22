@@ -223,18 +223,6 @@ async fn the_server_lists_exactly_the_documented_tools_and_each_calls_its_progra
     .iter()
     .map(|tool| tool["name"].as_str().unwrap())
     .collect();
-  assert_eq!(
-    names,
-    [
-      "arbiter_cluster",
-      "arbiter_placement_request",
-      "arbiter_placement",
-      "arbiter_card",
-      "arbiter_ticket_take",
-      "arbiter_ticket",
-      "arbiter_ticket_return"
-    ]
-  );
   assert_eq!(names, documented);
 
   for tool in listed["tools"].as_array().unwrap() {

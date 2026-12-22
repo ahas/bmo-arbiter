@@ -1,49 +1,13 @@
-//! The verbs apart from the standing master (docs/api.md, 「The command line」): `check`'s lines and
-//! misfits, what a slave says of its card and its machine, the tree the binary reads, and how a push names
-//! what it wrote.
+//! The verbs apart from the standing master (docs/api.md, 「The command line」): `check`'s misfits, what
+//! a slave says of its card and its machine, and the tree the binary reads.
 
 use crate::fixtures;
 
 use std::path::Path;
 
 use bmo_arbiter::rules::{NodeFacts, RULES_FILE, parse_rules};
-use bmo_arbiter::verbs::{check_lines, code_root, misfits, slave_card_mib, slave_desktop, text_hash};
+use bmo_arbiter::verbs::{code_root, misfits, slave_card_mib, slave_desktop};
 use fixtures::RULES;
-
-#[test]
-fn a_check_says_each_claimant_group_unit_and_rule() {
-  let rules = parse_rules(RULES, RULES_FILE).unwrap();
-  let nodes = [
-    NodeFacts {
-      name: "node-b".into(),
-      role: Some("model".into()),
-      desktop: false,
-    },
-    NodeFacts {
-      name: "desktop-pc".into(),
-      role: None,
-      desktop: true,
-    },
-  ];
-  let lines = check_lines(&rules, &nodes);
-  assert_eq!(
-    lines[0],
-    "occupant tester: takes the whole card, first on every node, seen by tickets and tester- containers, RAM every dump written out, waits behind earlier demands at most 600 s"
-  );
-  assert_eq!(
-    lines[1],
-    "occupant batch: takes the whole card, seen by batch.service processes on the card, RAM 8 GiB kept free, waits behind earlier demands at most 120 s"
-  );
-  assert_eq!(lines[2], "group compute (one pool), unloads to RAM (RAM at most 24 GiB): node-b");
-  assert_eq!(lines[3], "group desk: desktop-pc");
-  assert_eq!(lines[4], "unit model/*: resident, priority 50, group model/pipeline, unloads to NVMe");
-  assert_eq!(lines[6], "unit voice/large: on-demand, priority 40, 6000 MiB");
-  assert_eq!(lines[9], "rule rule-1: the desktop busy → {\"node\":true}");
-  assert_eq!(
-    lines[10],
-    "rule voice-on-compute: voice/large → {\"cheapest\":[\"model/*\"]}, restored once done"
-  );
-}
 
 #[test]
 fn a_check_refuses_a_unit_no_card_it_may_stand_on_holds() {
@@ -163,9 +127,4 @@ fn a_binary_whose_place_is_not_known_stops_the_verb_naming_the_code_root_flag() 
   let top = tempfile::tempdir().unwrap();
   let fault = code_root(None, None, &top.path().join("deploy")).unwrap_err();
   assert!(fault.contains("--code-root"), "{fault}");
-}
-
-#[test]
-fn a_push_is_named_by_its_texts_hash() {
-  assert_eq!(text_hash("{}\n"), "ca3d163bab05");
 }

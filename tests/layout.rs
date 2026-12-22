@@ -1,13 +1,12 @@
-//! The repository's layout: the master's Cargo package at the root with the crates it publishes as its
-//! workspace's members, no other build tool's manifest at the root, no directory named after its parent, and
-//! one version.
+//! The repository's layout: no other build tool's manifest at the root, and no directory named after its
+//! parent.
 
 use crate::support;
 
 use std::fs;
 use std::path::Path;
 
-use support::{ROOT, files_under, is_skipped, shown};
+use support::{ROOT, is_skipped, shown};
 
 /// File names that declare a package or a project to some other build tool.
 const OTHER_MANIFESTS: [&str; 12] = [
@@ -33,24 +32,6 @@ fn only_cargo_manifests_at_the_root() {
     .filter(|name| OTHER_MANIFESTS.contains(&name.as_str()))
     .collect();
   assert!(found.is_empty(), "the root holds {found:?}; only Cargo manifests belong there");
-}
-
-#[test]
-fn the_cargo_manifests_are_the_roots_and_its_published_crates() {
-  let manifests: Vec<String> = files_under(Path::new(ROOT))
-    .into_iter()
-    .filter(|path| path.file_name().is_some_and(|name| name == "Cargo.toml"))
-    .map(|path| shown(&path))
-    .collect();
-  assert_eq!(
-    manifests,
-    [
-      "Cargo.toml",
-      "crates/client/Cargo.toml",
-      "crates/plugin/Cargo.toml",
-      "tools/gpu/Cargo.toml"
-    ]
-  );
 }
 
 fn nested_twins(dir: &Path, twins: &mut Vec<String>) {

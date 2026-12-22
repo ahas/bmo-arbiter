@@ -607,31 +607,31 @@ async fn a_remove_takes_the_node_off_and_releases_its_reservation() {
   assert_eq!(stand.order("node-c"), Some("*".into()));
 }
 
+fn git(at: &Path, args: &[&str]) {
+  let done = std::process::Command::new("git")
+    .args(["-c", "user.name=tester", "-c", "user.email=tester", "-c", "protocol.file.allow=always"])
+    .arg("-C")
+    .arg(at)
+    .args(args)
+    .output()
+    .unwrap();
+  assert!(done.status.success(), "{}", String::from_utf8_lossy(&done.stderr));
+}
+
 #[test]
 fn declarations_are_found_through_the_git_index_a_submodule_s_among_them_and_nothing_lists_them() {
   let tree = tempfile::tempdir().unwrap();
   let pooled = tempfile::tempdir().unwrap();
-  let git_in = |at: &Path, args: &[&str]| {
-    let done = std::process::Command::new("git")
-      .args(["-c", "user.name=tester", "-c", "user.email=tester", "-c", "protocol.file.allow=always"])
-      .arg("-C")
-      .arg(at)
-      .args(args)
-      .output()
-      .unwrap();
-    assert!(done.status.success(), "{}", String::from_utf8_lossy(&done.stderr));
-  };
-  let git = |args: &[&str]| git_in(tree.path(), args);
-  git(&["init", "-q"]);
-  git_in(pooled.path(), &["init", "-q"]);
+  git(tree.path(), &["init", "-q"]);
+  git(pooled.path(), &["init", "-q"]);
   std::fs::write(
     pooled.path().join("pooled.card.toml"),
     "service = \"pooled\"\ncard_mib = 1\npriority = 50\nspread = \"many\"\nalone = false\n",
   )
   .unwrap();
-  git_in(pooled.path(), &["add", "pooled.card.toml"]);
-  git_in(pooled.path(), &["commit", "-qm", "pooled"]);
-  git(&["submodule", "add", "-q", &pooled.path().to_string_lossy(), "pooled"]);
+  git(pooled.path(), &["add", "pooled.card.toml"]);
+  git(pooled.path(), &["commit", "-qm", "pooled"]);
+  git(tree.path(), &["submodule", "add", "-q", &pooled.path().to_string_lossy(), "pooled"]);
   std::fs::create_dir_all(tree.path().join("gate")).unwrap();
   std::fs::write(
     tree.path().join("gate/router.card.toml"),
@@ -644,7 +644,7 @@ fn declarations_are_found_through_the_git_index_a_submodule_s_among_them_and_not
   )
   .unwrap();
   std::fs::write(tree.path().join("stray.card.toml"), "not toml at all [").unwrap();
-  git(&["add", "gate/router.card.toml", "model.card.toml"]);
+  git(tree.path(), &["add", "gate/router.card.toml", "model.card.toml"]);
 
   let found = declarations(&[tree.path().to_owned()]).unwrap();
 
@@ -695,15 +695,8 @@ fn the_declarations_of_every_root_are_read_together_and_one_service_declared_in_
   let root = |file: &str, text: &str| {
     let tree = tempfile::tempdir().unwrap();
     std::fs::write(tree.path().join(file), text).unwrap();
-    for args in [&["init", "-q"][..], &["add", file]] {
-      let done = std::process::Command::new("git")
-        .arg("-C")
-        .arg(tree.path())
-        .args(args)
-        .output()
-        .unwrap();
-      assert!(done.status.success(), "{}", String::from_utf8_lossy(&done.stderr));
-    }
+    git(tree.path(), &["init", "-q"]);
+    git(tree.path(), &["add", file]);
     tree
   };
   let one = root(
@@ -750,12 +743,7 @@ fn tool_with_card(tree: &Path, folder: &str, card: &str, placed: bool) {
 #[test]
 fn a_placed_tool_declares_its_service_in_its_manifest_s_card_table_its_adapter_run_from_its_folder() {
   let tree = tempfile::tempdir().unwrap();
-  let git = std::process::Command::new("git")
-    .arg("-C")
-    .arg(tree.path())
-    .args(["init", "-q"])
-    .output();
-  assert!(git.unwrap().status.success());
+  git(tree.path(), &["init", "-q"]);
   tool_with_card(
     tree.path(),
     "bench",
@@ -786,12 +774,7 @@ fn a_placed_tool_declares_its_service_in_its_manifest_s_card_table_its_adapter_r
     "service = \"bench\"\ncard_mib = 1\npriority = 1\nspread = \"one\"\nalone = false\n",
   )
   .unwrap();
-  let added = std::process::Command::new("git")
-    .arg("-C")
-    .arg(tree.path())
-    .args(["add", "bench.card.toml"])
-    .output();
-  assert!(added.unwrap().status.success());
+  git(tree.path(), &["add", "bench.card.toml"]);
   assert!(declarations(&[tree.path().to_owned()]).unwrap_err().contains("bench"));
 
   tool_with_card(tree.path(), "odd", "service = \"odd\"\ncard_mib = 1\n", true);

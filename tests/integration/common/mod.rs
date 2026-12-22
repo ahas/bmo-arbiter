@@ -3,6 +3,7 @@
 //! them), the arbiter's own tree, and a service's adapter. The master is asked through its own API, as a
 //! reader and a person ask it, and taken down with everything it started.
 
+use crate::support::contract::holds_to_contract;
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
@@ -505,13 +506,38 @@ impl World {
     format!("http://127.0.0.1:{}", self.port)
   }
 
-  /// A request sent once, the answer's status and its whole body.
-  pub async fn send(&self, method: Method, path: &str, body: Option<&str>) -> Option<(u16, String)> {
+  fn request(&self, method: Method, path: &str, body: Option<&str>) -> reqwest::RequestBuilder {
     let mut request = reqwest::Client::new().request(method, format!("{}{path}", self.base()));
     if let Some(body) = body {
       request = request.header("content-type", "application/json").body(body.to_owned());
     }
-    let answer = request.send().await.ok()?;
+    request
+  }
+
+  /// A route asked once, under `bearer` where one is given, its answer held to the document, its status
+  /// and its JSON.
+  pub async fn asked(
+    &self,
+    method: Method,
+    path: &str,
+    bearer: Option<&str>,
+    body: Option<&str>,
+  ) -> (u16, Value) {
+    let mut request = self.request(method.clone(), path, body);
+    if let Some(bearer) = bearer {
+      request = request.bearer_auth(bearer);
+    }
+    let answer = request.send().await.expect("the master answers");
+    let status = answer.status().as_u16();
+    let said = answer.text().await.unwrap();
+    let said: Value = if said.is_empty() { Value::Null } else { serde_json::from_str(&said).unwrap() };
+    holds_to_contract(method.as_str(), path, status, &said);
+    (status, said)
+  }
+
+  /// A request sent once, the answer's status and its whole body.
+  pub async fn send(&self, method: Method, path: &str, body: Option<&str>) -> Option<(u16, String)> {
+    let answer = self.request(method, path, body).send().await.ok()?;
     let status = answer.status().as_u16();
     Some((status, answer.text().await.ok()?))
   }

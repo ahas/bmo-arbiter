@@ -22,9 +22,9 @@ These rules hold every change to this repository.
   nodes through their shells, services through their adapters and declarations. Nothing here imports
   another unit's code beyond that client, reads its files or database, or serves again what it serves.
 - **Dependencies:** crates from the registry pinned in the manifest, and of other repositories only the
-  base libraries `bmo-app-transport`, `bmo-chat`, `bmo-chat-client` and `bmo-ui` and the published client
-  of the unit the arbiter calls, `bmo-node-client`, at the version `docs/api.md` names. The dependency
-  check in `tests/` holds this.
+  base libraries `bmo-app-transport`, `bmo-chat`, `bmo-chat-client` and `bmo-ui`, the account service's
+  client `bmo-chain` and the published client of the unit the arbiter calls, `bmo-node-client`, at the
+  version `docs/api.md` names. The testbed's `dependencies` check holds this.
 - **No lookup table standing in for polymorphism,** and no hand-written parser for a general format:
   TOML, YAML, JSON, markdown, command lines and their kin are read by a maintained library.
 
@@ -32,13 +32,13 @@ These rules hold every change to this repository.
 
 - Everything in this repository is English: code, comments, strings, tests, documents, commit messages
   and branch names, except the README's translations beside it at the root (`README.ko.md`,
-  `README.ja.md`, `README.zh-CN.md`), which the Hangul check does not read. No Korean in code or tests;
-  the Hangul check in `tests/` and the testbed's `korean` check hold this against `korean-ledger.json`,
-  which allows none.
+  `README.ja.md`, `README.zh-CN.md`). No Korean in code or tests; the testbed's `korean` check holds code
+  files to `korean-ledger.json`, which allows none.
 - What the arbiter says is an English sentence for a person, or a status, a protocol word and a
   kebab-case code for a machine. Words a person reads in another language are a console's language pack.
 - No personal data: no user names, home directories, machine names, addresses or names of any agent.
-  `docs/PERSONAL-DATA.md` states the rule, and the check in `tests/` holds every tracked file to it.
+  `docs/PERSONAL-DATA.md` states the rule, and the testbed's `personal-data` check holds every tracked
+  file to it.
   Names the arbiter needs at runtime come from its settings, the node service and the services'
   declarations, never from the code. Tests use neutral names.
 
