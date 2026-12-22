@@ -159,9 +159,8 @@ class Turns:
         """The queue in its order: the ticket whose turn it is first, then by the occupants' order, then by
         who asked first, the tickets asked only to rest after every other."""
         def where(ticket: Ticket) -> tuple[int, int, int, float]:
-            rank = self.occupants.rank(ticket.service)
             return (0 if ticket.granted is not None else 1, 1 if ticket.rest and ticket.granted is None else 0,
-                    len(self.occupants.order) + 1 if rank is None else rank, ticket.asked)
+                    self._rank(ticket), ticket.asked)
         return sorted(self.tickets.values(), key=where)
 
     def _tidy(self) -> None:
@@ -196,22 +195,23 @@ class Turns:
             return []
         return self.places
 
-    def _place_rank(self, place: Place) -> int:
-        rank = self.occupants.rank(place.service)
+    def _rank(self, asker: Ticket | Place) -> int:
+        """Where the asker stands in the occupants' order, one with no place there after every one that has."""
+        rank = self.occupants.rank(asker.service)
         return len(self.occupants.order) + 1 if rank is None else rank
 
     def _waiting_places(self, service: str) -> list[Place]:
         """The waiting places of another service than this one with a place among the occupants, in line order."""
         waiting = [place for place in self._live_places() if not place.granted and place.service != service
                    and self.occupants.rank(place.service) is not None]
-        return sorted(waiting, key=lambda place: (self._place_rank(place), place.asked))
+        return sorted(waiting, key=lambda place: (self._rank(place), place.asked))
 
     def _places_ahead(self, ticket: Ticket) -> list[Place]:
         """The waiting places a ticket stands behind: every one where it asks only to rest, else those ahead of
         it by rank and arrival."""
         mine = (self._rank(ticket), ticket.asked)
         return [place for place in self._waiting_places(ticket.service)
-                if ticket.rest or (self._place_rank(place), place.asked) < mine]
+                if ticket.rest or (self._rank(place), place.asked) < mine]
 
     def _places_before(self, ticket: Ticket) -> list[Place]:
         """The places, waiting or granted, of demands of another service asked before the ticket: what a
@@ -278,10 +278,6 @@ class Turns:
                 granted.busy_since = now
             self.changed.notify_all()
 
-    def _rank(self, ticket: Ticket) -> int:
-        rank = self.occupants.rank(ticket.service)
-        return len(self.occupants.order) + 1 if rank is None else rank
-
     def _keeps(self, ticket: Ticket, next_waited_s: float) -> bool:
         """Whether a holder's next request still stands first in the queue: no claim stands, and no waiting
         ticket of a higher occupant or of its own rank asked before that request (docs/node-arbiter.md, 「One
@@ -289,7 +285,7 @@ class Turns:
         if ticket.granted is None or self.claimed() is not None:
             return False
         mine = (self._rank(ticket), self.clock() - max(0.0, next_waited_s))
-        if any((self._place_rank(place), place.asked) < mine for place in self._waiting_places(ticket.service)):
+        if any((self._rank(place), place.asked) < mine for place in self._waiting_places(ticket.service)):
             return False
         waiting = [other for other in self._asking() if other is not ticket]
         return all((self._rank(other), other.asked) >= mine for other in waiting)
@@ -343,7 +339,7 @@ class Turns:
         if waiting:
             return waiting[0].service
         mine = self._rank(ticket)
-        places = [place for place in self._waiting_places(ticket.service) if ticket.resting or self._place_rank(place) < mine]
+        places = [place for place in self._waiting_places(ticket.service) if ticket.resting or self._rank(place) < mine]
         if places:
             return places[0].service
         # A rest gives way to a process waiting for the lock too: a service that asks for no turn asks for
@@ -365,8 +361,8 @@ class Turns:
                 return None
             alike = [(self._rank(other), other.asked, other.service) for other in self._asking()
                      if other is not ticket and self._rank(other) == self._rank(ticket)]
-            alike += [(self._place_rank(place), place.asked, place.service) for place in self._waiting_places(ticket.service)
-                      if self._place_rank(place) == self._rank(ticket)]
+            alike += [(self._rank(place), place.asked, place.service) for place in self._waiting_places(ticket.service)
+                      if self._rank(place) == self._rank(ticket)]
             return min(alike)[2] if alike else None
 
     def _wait_s(self, ticket: Ticket, order: list[Ticket]) -> float:
@@ -562,7 +558,7 @@ def to_ms(seconds: float) -> int:
 
 def epoch_ms(seconds: float | None) -> int | None:
     """Seconds since the epoch as the wire's epoch milliseconds, None kept."""
-    return None if seconds is None else round(seconds * 1000)
+    return None if seconds is None else to_ms(seconds)
 
 
 def asked_ms(millis: object, name: str) -> float | None:

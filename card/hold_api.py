@@ -95,8 +95,7 @@ class UnitsApi:
         available = units_mod.memory_available()
         placing = card.placing()
         state = self.turns.state()
-        stage = (card.units.stage_shown() if card.units is not None
-                 else {"waiting": False, "waitingMs": 0, "graphs": 0, "waits": 0, "waitedMs": 0})
+        stage = card.units.stage if card.units is not None else units_mod.Stage()
         return {
             **state,
             "claim": None if claim is None else {
@@ -107,7 +106,7 @@ class UnitsApi:
             "units": self.units(),
             "device": self.card_shown(),
             # the lent owner's door alone; every other owner's stands on its own units as `door`
-            "stage": stage,
+            "stage": stage.shown(),
             "store": self.store.state() if self.store is not None else None,
             "ram": {"dumpsMiB": round(card.dumps_bytes() / 2**20),
                     "availableMiB": None if available is None else round(available / 2**20),
@@ -229,7 +228,7 @@ def card_answer(turns: Turns, units_api: UnitsApi | None, version: str) -> dict:
     claim = state["claim"]
     return {**state, "claim": None if claim is None else {"claimantName": claim, "claimedAt": None},
             "version": version, "desktop": False, "units": [], "device": None,
-            "stage": {"waiting": False, "waitingMs": 0, "graphs": 0, "waits": 0, "waitedMs": 0}, "store": None,
+            "stage": units_mod.Stage().shown(), "store": None,
             "ram": {"dumpsMiB": 0, "availableMiB": None, "maxMiB": None, "floorMiB": None, "dump": units_mod.TO_DISK},
             "rules": {"loadedAt": None, "error": None}}
 

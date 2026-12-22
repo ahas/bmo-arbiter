@@ -234,6 +234,11 @@ class Stage:
     waits: int = 0
     waited_s: float = 0.0
 
+    def shown(self) -> dict:
+        """The door as the card shows it, its spans in whole milliseconds."""
+        return {"waiting": self.waiting, "waitingMs": round(self.waiting_s * 1000), "graphs": self.graphs,
+                "waits": self.waits, "waitedMs": round(self.waited_s * 1000)}
+
 
 def parse_listing(lines: list[str]) -> tuple[list[Buffer], Stage] | None:
     """The owner's LIST answer, or None where it holds no buffer yet."""
@@ -555,11 +560,6 @@ class Units:
             })
         return units
 
-    def stage_shown(self) -> dict:
-        """The owner's door as the card shows it, its spans in whole milliseconds."""
-        return {"waiting": self.stage.waiting, "waitingMs": round(self.stage.waiting_s * 1000), "graphs": self.stage.graphs,
-                "waits": self.stage.waits, "waitedMs": round(self.stage.waited_s * 1000)}
-
 
 class Owners:
     """The owners of units besides the one the card is lent through (docs/placement.md, 「Unloading and loading a
@@ -596,7 +596,7 @@ class Owners:
 
     def shown(self) -> list[dict]:
         """Every unit of these owners, each with its own owner's door, which the top-level `stage` never is."""
-        return [{**unit, "door": one.stage_shown()} for one in self.units.values() for unit in one.shown()]
+        return [{**unit, "door": one.stage.shown()} for one in self.units.values() for unit in one.shown()]
 
     def split(self, names: list[str] | None) -> tuple[list[str] | None, dict[str, list[str]]]:
         """The names of the lent units, and the rest by the service of the owner they are this one's; every

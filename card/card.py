@@ -302,12 +302,7 @@ class Card:
             self.server = None
             if self.units is not None:
                 await self.units.refresh()
-            if self.hold_lock is not None:
-                os.close(self.hold_lock)
-                self.hold_lock = None
-            if self.turns is not None and self.ticket is not None:
-                self.turns.done(self.ticket)
-            self.ticket = None
+            self._let_lock_go()
             self.held = False
             writer.close()
             say(f"card let go after {time.monotonic() - began:.1f} s")
@@ -352,7 +347,7 @@ class Card:
     def drop(self, files: list[str]) -> int:
         """The pieces of the named slot files removed: each piece is its file's name, a dot and its
         number. A name that is not a plain file name is passed over."""
-        prefixes = tuple(f"{name}." for name in files if not name.startswith(".") and "/" not in name)
+        prefixes = tuple(f"{name}." for name in files if plain_name(name))
         removed = 0
         for piece in list(self.pieces.iterdir()) if prefixes else []:
             if piece.name.startswith(prefixes):
@@ -365,14 +360,14 @@ class Card:
         bytes the named slot file's pieces take here, none for a name that is not a plain file name."""
         usage = shutil.disk_usage(self.pieces)
         held = 0
-        if name and not name.startswith(".") and "/" not in name:
+        if plain_name(name):
             held = sum(piece.stat().st_size for piece in self.pieces.glob(f"{name}.*") if piece.is_file())
         return f"SPACE {usage.free} {usage.total} {held}"
 
     async def _fetch(self, writer: asyncio.StreamWriter, name: str) -> None:
         """Every piece of one slot file, each as a `PIECE <name> <size>` line and its bytes, then END."""
         try:
-            if name and not name.startswith(".") and "/" not in name:
+            if plain_name(name):
                 for piece in sorted(self.pieces.glob(f"{name}.*")):
                     size = piece.stat().st_size
                     writer.write(f"PIECE {piece.name} {size}\n".encode())
@@ -394,6 +389,19 @@ class Card:
             pass
         writer.close()
 
+    @staticmethod
+    def _queued(tell: Callable[[str], Awaitable[None]]) -> Callable[[dict], Awaitable[None]]:
+        """The hold told `QUEUED <position> <seconds>` whenever its place in the queue moves."""
+        shown: int | None = None
+
+        async def queued(answer: dict) -> None:
+            nonlocal shown
+            if answer["position"] != shown:
+                shown = answer["position"]
+                await tell(f"QUEUED {answer['position']} {answer['waitMs'] / 1000:g}")
+
+        return queued
+
     async def _take_lock(self, writer: asyncio.StreamWriter) -> None:
         """The node's lock for a hold that is not packed beside it, kept as the hold's own once taken. Where the
         node keeps a hold queue, the hold waits its turn there first, saying `QUEUED <position> <seconds>`
@@ -401,16 +409,11 @@ class Card:
         if self.lock_path is None or self.packed:
             return
         if self.turns is not None:
-            shown: int | None = None
+            async def tell(line: str) -> None:
+                writer.write(f"{line}\n".encode())
+                await writer.drain()
 
-            async def queued(answer: dict) -> None:
-                nonlocal shown
-                if answer["position"] != shown:
-                    shown = answer["position"]
-                    writer.write(f"QUEUED {answer['position']} {answer['waitMs'] / 1000:g}\n".encode())
-                    await writer.drain()
-
-            self.ticket = await self.turns.wait(self.lent_to, queued, gives_way_s=LEND_GIVES_WAY_S)
+            self.ticket = await self.turns.wait(self.lent_to, self._queued(tell), gives_way_s=LEND_GIVES_WAY_S)
             if self.ticket is None:
                 raise Refused(f"REFUSED {self.lent_to} has no place among this node's occupants")
             self.quieted = False
@@ -530,20 +533,16 @@ class Card:
             door = self.units.stage if self.units is not None else units_mod.Stage()
             waited_s = max(door.waiting_s if door.waiting else 0.0,
                            time.monotonic() - self.wanted_at if self.wanted_at is not None else 0.0)
-            shown: int | None = None
 
-            async def queued(answer: dict) -> None:
-                nonlocal shown
-                if answer["position"] != shown:
-                    shown = answer["position"]
-                    self._tell(f"QUEUED {answer['position']} {answer['waitMs'] / 1000:g}")
+            async def tell(line: str) -> None:
+                self._tell(line)
 
             # A restore the head's WANT starts names the unit it brings back, so the master may make room for
             # it by the rules; the hold's first turn takes none, the unit asked for being the hold's own card.
             out = self.unit_out() if waits else None
             need = None if out is None else {"unitName": out["name"], "vramMiB": out["vramMiB"]}
-            waiting = self.turns.wait(self.lent_to, queued, gives_way_s=LEND_GIVES_WAY_S, waited_s=waited_s,
-                                      need=need)
+            waiting = self.turns.wait(self.lent_to, self._queued(tell), gives_way_s=LEND_GIVES_WAY_S,
+                                      waited_s=waited_s, need=need)
             self.ticket = await waiting
             if self.ticket is None:
                 raise units_mod.NoRoom(f"{self.lent_to} has no place among this node's occupants")
@@ -836,24 +835,17 @@ class Card:
         long that takes: no holder is ended for it. This process's own lent hold lets go of it by itself."""
         assert self.lock_path is not None
         began = time.monotonic()
-        fd = os.open(self.lock_path, os.O_RDWR | os.O_CREAT, 0o666)
-        try:
-            while True:
-                try:
-                    fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-                    self.claim_lock, fd = fd, -1
-                    say(f"claim: the card lock is held for {self.claimed()}, {time.monotonic() - began:.1f} s after the claim began")
-                    return
-                except BlockingIOError:
-                    pass
-                await asyncio.sleep(POLL_S * 4)
-        finally:
-            if fd >= 0:
-                os.close(fd)
+        self.claim_lock = await take_lock(self.lock_path, POLL_S * 4)
+        say(f"claim: the card lock is held for {self.claimed()}, {time.monotonic() - began:.1f} s after the claim began")
 
 
-async def take_lock(path: Path) -> int:
-    """The node's lock taken as soon as whoever holds it lets go, looked at every poll, however long that
+def plain_name(name: str) -> bool:
+    """Whether the name is a plain file name, as a slot file's is."""
+    return bool(name) and not name.startswith(".") and "/" not in name
+
+
+async def take_lock(path: Path, every_s: float = POLL_S) -> int:
+    """The node's lock taken as soon as whoever holds it lets go, looked at every `every_s`, however long that
     takes; its descriptor."""
     fd = os.open(path, os.O_RDWR | os.O_CREAT, 0o666)
     try:
@@ -862,7 +854,7 @@ async def take_lock(path: Path) -> int:
                 fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
                 return fd
             except BlockingIOError:
-                await asyncio.sleep(POLL_S)
+                await asyncio.sleep(every_s)
     except BaseException:
         os.close(fd)
         raise
