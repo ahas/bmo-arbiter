@@ -13,11 +13,15 @@ from pathlib import Path
 
 from occupants import Occupants, declared_service, lock_holders, lock_waiters, rank_names
 
+# How long an answer of the hold (docs/node-arbiter.md, 「The hold」) is held open for a waiter before it says
+# the ticket still waits.
 TURN_HOLD_OPEN_S = float(os.environ.get("CARD_TURN_HOLD_OPEN_S", "20"))
 # How often a held answer looks again at a lock that may have freed with nobody giving a ticket back, and at
 # its asker's connection.
 TURN_LOOK_S = 0.25
+# How often a waiter in this process asks again.
 TURN_POLL_S = 0.5
+# What a hold is counted at before a service has held the card here.
 DEFAULT_HOLD_S = 10.0
 # What a ticket waits behind a resting turn that said nothing of how long letting go takes it.
 REST_GIVE_WAY_S = 1.0

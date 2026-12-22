@@ -53,9 +53,7 @@ RPC_PORT = 50052
 # Dumps kept in host memory are looked at this often while a claim stands, and lowered where the host
 # memory the claimant needs is not available.
 LOWER_POLL_S = 2.0
-# The hold (docs/node-arbiter.md, 「The hold」): the loopback port its API answers on, how long an answer is held
-# open for a waiter before it says the ticket still waits, how often a waiter in this process asks again, and
-# what a hold is counted at before a service has held the card here.
+# The loopback port the hold's API answers on (docs/node-arbiter.md, 「The hold」).
 TURN_PORT = int(os.environ.get("CARD_TURN_PORT", "7439"))
 # The lent hold's turn gives way, its units unloading in about this long with the engine waiting at its stage
 # (docs/node-arbiter.md, 「Lending」).
