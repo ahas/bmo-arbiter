@@ -9,6 +9,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
+use bmo_arbiter::install::CARD_FILES;
 use bmo_arbiter_client::ArbiterClient;
 use bmo_arbiter_client::events::{Event, EventsQuery};
 use futures_util::StreamExt;
@@ -119,17 +120,6 @@ if (command.startsWith("echo HOME")) {
   process.stdout.write(readFileSync(file, "utf8"));
 }
 "#;
-
-/// The node arbiter's files the install carries, standing in: each names itself.
-const CARD_FILES: [&str; 7] = [
-  "card.py",
-  "desktop.py",
-  "units.py",
-  "turn.py",
-  "pyproject.toml",
-  "node-setup.sh",
-  "bmo-card.service",
-];
 
 // A service's adapter, standing in: every verb written down, its own placement kept in a file, and an
 // install that fails where the test asks it to.

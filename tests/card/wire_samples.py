@@ -55,21 +55,21 @@ async def samples(root: Path) -> list[dict]:
         made.truncate(1 << 36)
     occupants_file = root / "occupants"
     occupants_file.write_text("model=coder voice\n")
-    occupants = card.Occupants(occupants_file, root / "log", claimants=lambda: [])
+    occupants = occupants_mod.Occupants(occupants_file, root / "log", claimants=lambda: [])
     occupants.read()
     lock = root / ".gpu.lock"
     broker = card.Card("k", "127.0.0.1", lock, [], root)
-    turns = card.Turns(occupants, lock, broker.claimed, holders=lambda path, mine: [])
+    turns = hold_queue.Turns(occupants, lock, broker.claimed, holders=lambda path, mine: [])
     owner = fixtures.StandInOwner([(1, "weights", 1 << 30), (2, "compute", 1 << 28)])
     broker.units = units.Units("model", owner, units.Store(root / "units.store"))
     broker.turns = turns
     broker.ticket = turns.ask("model", local=True)["id"]
     broker.hold_lock = os.open(lock, os.O_RDWR | os.O_CREAT, 0o666)
-    api = card.UnitsApi(broker, turns, broker.units.store, root / "rules.json", "0.1.0-rev.2+sample",
+    api = hold_api.UnitsApi(broker, turns, broker.units.store, root / "rules.json", "0.1.0-rev.2+sample",
                         memory=StandInMemory())
     api.loop = asyncio.get_running_loop()
     await broker.units.refresh()
-    server = ThreadingHTTPServer(("127.0.0.1", 0), card.turns_handler(turns, api))
+    server = ThreadingHTTPServer(("127.0.0.1", 0), hold_api.turns_handler(turns, api))
     threading.Thread(target=server.serve_forever, daemon=True).start()
     base = f"http://127.0.0.1:{server.server_address[1]}"
     said: list[dict] = []

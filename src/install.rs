@@ -24,7 +24,11 @@ pub const CARD_UNIT: &str = "bmo-card.service";
 /// the arbiter (docs/api.md, 「The turn client」).
 pub const TURN_CLIENT: &str = "turn.py";
 /// What goes across from `card/`; the tests stay in this repository.
-pub const CARD_FILES: [&str; 7] = [
+pub const CARD_FILES: [&str; 11] = [
+  "occupants.py",
+  "hold_queue.py",
+  "claims.py",
+  "hold_api.py",
   "card.py",
   "desktop.py",
   "units.py",

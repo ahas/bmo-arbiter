@@ -781,3 +781,8 @@ def tiers_of(rules: dict | None) -> dict[str, float]:
             continue
         found[name] = float(tier)
     return found
+
+
+def outcome_line(outcomes: list[dict]) -> str:
+    """Each unit's outcome of a move, for the journal."""
+    return "; ".join(f"{one['name']} in {one.get('ms')} ms" if one["ok"] else f"{one['name']}: {one['error']}" for one in outcomes) or "nothing"

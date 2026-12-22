@@ -21,6 +21,7 @@ import threading
 import time
 import unittest
 from collections.abc import Callable
+from http import HTTPStatus
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -34,7 +35,11 @@ card = importlib.util.module_from_spec(_spec)
 sys.modules["card_arbiter"] = card
 _spec.loader.exec_module(card)
 
+import claims  # noqa: E402
 import desktop as watch  # noqa: E402
+import hold_api  # noqa: E402
+import hold_queue  # noqa: E402
+import occupants as occupants_mod  # noqa: E402
 import units  # noqa: E402
 
 # Claimants as the rules declare them; none is known to the arbiter by its name.
@@ -112,14 +117,14 @@ class ClaimCgroupTest(unittest.TestCase):
     def test_a_system_unit_a_user_unit_and_a_path_are_all_found(self) -> None:
         with tempfile.TemporaryDirectory() as root:
             base = Path(root)
-            self.assertIsNone(card.claim_cgroup("tester-agent.service", base))
+            self.assertIsNone(claims.claim_cgroup("tester-agent.service", base))
             user = base / "user.slice/user-1000.slice/user@1000.service/app.slice/tester-agent.service"
             user.mkdir(parents=True)
-            self.assertEqual(card.claim_cgroup("tester-agent.service", base), user)
+            self.assertEqual(claims.claim_cgroup("tester-agent.service", base), user)
             system = base / "system.slice/tester-agent.service"
             system.mkdir(parents=True)
-            self.assertEqual(card.claim_cgroup("tester-agent.service", base), system)
-            self.assertEqual(card.claim_cgroup(str(user), base), user)
+            self.assertEqual(claims.claim_cgroup("tester-agent.service", base), system)
+            self.assertEqual(claims.claim_cgroup(str(user), base), user)
 
 
 class ClaimantsTest(unittest.TestCase):
@@ -173,7 +178,7 @@ class ClaimantsTest(unittest.TestCase):
         for key, left_out in (("first", {"first"}), ("seenBy.tickets", {"seenBy"}), ("ramFree", {"ramFree"})):
             with self.subTest(key), tempfile.TemporaryDirectory() as root:
                 path = Path(root) / "rules.json"
-                api = card.UnitsApi(card.Card("", "", Path(root) / ".gpu.lock", [], Path(root)), None, None, path, "v")
+                api = hold_api.UnitsApi(card.Card("", "", Path(root) / ".gpu.lock", [], Path(root)), None, None, path, "v")
                 path.write_text(json.dumps({"occupants": [whole]}))
                 api.read_rules()
                 self.assertIsNone(api.rules_error)
@@ -191,9 +196,9 @@ class DeclaredServiceTest(unittest.TestCase):
             (proc / "10" / "environ").write_bytes(b"PATH=/bin\0BMO_CARD_SERVICE=voice\0HOME=/h\0")
             (proc / "11").mkdir()
             (proc / "11" / "environ").write_bytes(b"PATH=/bin\0BMO_CARD_SERVICE=\0")
-            self.assertEqual(card.declared_service(10, proc), "voice")
-            self.assertIsNone(card.declared_service(11, proc))
-            self.assertIsNone(card.declared_service(12, proc))
+            self.assertEqual(occupants_mod.declared_service(10, proc), "voice")
+            self.assertIsNone(occupants_mod.declared_service(11, proc))
+            self.assertIsNone(occupants_mod.declared_service(12, proc))
 
 
 class CardProcessesTest(unittest.TestCase):
@@ -228,27 +233,27 @@ class CardProcessesTest(unittest.TestCase):
             if "BMO_CARD_SERVICE" not in os.environ:
                 lent.uses = os.getpgid(0)
                 self.assertEqual(lent.service_of(os.getpid()), "model")
-            api = card.UnitsApi(lent, None, None, Path(root) / "rules.json", "v", memory=self.Memory([(gone, 2**30)]))
+            api = hold_api.UnitsApi(lent, None, None, Path(root) / "rules.json", "v", memory=self.Memory([(gone, 2**30)]))
             self.assertEqual(api.card_shown()["processes"], [{"pid": gone, "name": str(gone), "serviceName": "model", "usedMiB": 1024}])
-            self.assertIsNone(card.UnitsApi(lent, None, None, Path(root) / "rules.json", "v", memory=self.Memory(None)).card_shown()["processes"])
+            self.assertIsNone(hold_api.UnitsApi(lent, None, None, Path(root) / "rules.json", "v", memory=self.Memory(None)).card_shown()["processes"])
 
 
 class OccupantsFileTest(unittest.TestCase):
     def test_the_words_highest_first_with_remarks_and_the_word_for_any_service(self) -> None:
-        self.assertEqual(card.parse_occupants("# games first\ndesktop tester\n*  # every other service\n"), ["desktop", "tester", "*"])
+        self.assertEqual(occupants_mod.parse_occupants("# games first\ndesktop tester\n*  # every other service\n"), ["desktop", "tester", "*"])
         for wrong in ("voice voice", "Voice", "voice/2"):
             with self.assertRaises(ValueError):
-                card.parse_occupants(wrong)
+                occupants_mod.parse_occupants(wrong)
 
     def test_names_of_one_rank_joined_by_the_sign(self) -> None:
-        self.assertEqual(card.parse_occupants("desktop song=voice\n*\n"), ["desktop", "song=voice", "*"])
+        self.assertEqual(occupants_mod.parse_occupants("desktop song=voice\n*\n"), ["desktop", "song=voice", "*"])
         for wrong in ("voice=voice", "song=voice voice", "voice=*", "voice=", "=voice"):
             with self.assertRaises(ValueError):
-                card.parse_occupants(wrong)
+                occupants_mod.parse_occupants(wrong)
         with tempfile.TemporaryDirectory() as root:
             path = Path(root) / "occupants"
             path.write_text("tester=voice song=router\n")
-            kept = card.Occupants(path, Path(root) / "log", claimants=lambda: [TESTER])
+            kept = occupants_mod.Occupants(path, Path(root) / "log", claimants=lambda: [TESTER])
             kept.read()
             # A claimant standing first is taken out of the rank the file gave it.
             self.assertEqual(kept.order, ["tester", "voice", "song=router"])
@@ -262,7 +267,7 @@ class OccupantsFileTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as root:
             path = Path(root) / "occupants"
             history = Path(root) / "occupants.log"
-            kept = card.Occupants(path, history, now=lambda: "T")
+            kept = occupants_mod.Occupants(path, history, now=lambda: "T")
             self.assertFalse(kept.read())
             self.assertEqual(kept.order, ["*"])
             path.write_text("desktop router voice\n")
@@ -279,7 +284,7 @@ class OccupantsFileTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as root:
             path = Path(root) / "occupants"
             declared: list[units.Claimant] = []
-            kept = card.Occupants(path, Path(root) / "log", claimants=lambda: declared)
+            kept = occupants_mod.Occupants(path, Path(root) / "log", claimants=lambda: declared)
             path.write_text("model tester\n")
             kept.read()
             self.assertEqual(kept.order, ["model", "tester"])
@@ -299,7 +304,7 @@ class OccupantsFileTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as root:
             path = Path(root) / "occupants"
             path.write_text("desktop *\n")
-            kept = card.Occupants(path, Path(root) / "log", claimants=lambda: [TESTER])
+            kept = occupants_mod.Occupants(path, Path(root) / "log", claimants=lambda: [TESTER])
             kept.read()
             self.assertEqual([kept.rank("tester"), kept.rank("desktop"), kept.rank("voice"), kept.rank(None)], [0, 1, 2, 3])
             self.assertTrue(kept.outranks("desktop", "router"))
@@ -318,7 +323,7 @@ class KeeperTest(unittest.TestCase):
     def setUp(self) -> None:
         self.ticks: dict[int, int] = {}
 
-    def keeper(self, order: str, holders: list[int], declared: dict[int, str | None]) -> tuple[card.Keeper, list[int]]:
+    def keeper(self, order: str, holders: list[int], declared: dict[int, str | None]) -> tuple[occupants_mod.Keeper, list[int]]:
         ended: list[int] = []
 
         def end(pid: int, said: str, rule: str) -> bool:
@@ -329,9 +334,9 @@ class KeeperTest(unittest.TestCase):
         self.addCleanup(lambda: __import__("shutil").rmtree(root))
         path = Path(root) / "occupants"
         path.write_text(order)
-        occupants = card.Occupants(path, Path(root) / "log", claimants=lambda: [TESTER])
+        occupants = occupants_mod.Occupants(path, Path(root) / "log", claimants=lambda: [TESTER])
         occupants.read()
-        kept = card.Keeper(occupants, Path("/nowhere/.gpu.lock"), holders=lambda lock, mine: holders,
+        kept = occupants_mod.Keeper(occupants, Path("/nowhere/.gpu.lock"), holders=lambda lock, mine: holders,
                            declared=lambda pid: declared.get(pid), end=end, started=lambda pid: self.ticks.get(pid, 1))
         return kept, ended
 
@@ -355,7 +360,7 @@ class KeeperTest(unittest.TestCase):
         self.assertEqual(ended, [])
 
     def test_the_arbiter_never_ends_its_own_process_group(self) -> None:
-        self.assertFalse(card.end_group(os.getpid(), "ended {}", "occupants"))
+        self.assertFalse(occupants_mod.end_group(os.getpid(), "ended {}", "occupants"))
 
 
 class TurnsTest(unittest.TestCase):
@@ -367,14 +372,14 @@ class TurnsTest(unittest.TestCase):
         self.addCleanup(lambda: __import__("shutil").rmtree(root))
         path = Path(root) / "occupants"
         path.write_text("desktop voice router\n")
-        self.occupants = card.Occupants(path, Path(root) / "log", claimants=lambda: [TESTER])
+        self.occupants = occupants_mod.Occupants(path, Path(root) / "log", claimants=lambda: [TESTER])
         self.occupants.read()
         self.now = 0.0
         self.claim: str | None = None
         self.held: list[int] = []
         self.waiting: list[int] = []
         self.declared: dict[int, str] = {}
-        self.turns = card.Turns(self.occupants, Path(root) / ".gpu.lock", lambda: self.claim,
+        self.turns = hold_queue.Turns(self.occupants, Path(root) / ".gpu.lock", lambda: self.claim,
                                 holders=lambda lock, mine: self.held, clock=lambda: self.now,
                                 waiters=lambda lock, mine: self.waiting,
                                 declared=lambda pid: self.declared.get(pid))
@@ -477,10 +482,10 @@ class TurnsTest(unittest.TestCase):
     def test_an_asker_that_leaves_while_its_answer_is_held_open_gives_its_ticket_back(self) -> None:
         self.held = [99]
         voice = self.turns.ask("voice")
-        with self.assertRaises(card.AskerGone):
+        with self.assertRaises(hold_queue.AskerGone):
             self.turns.again(voice["id"], wait_s=5.0, gone=lambda: True)
         self.assertIsNone(self.turns.again(voice["id"]))
-        with self.assertRaises(card.AskerGone):
+        with self.assertRaises(hold_queue.AskerGone):
             self.turns.ask("router", wait_s=5.0, gone=lambda: True)
         self.assertEqual(self.turns.state()["queue"], [])
 
@@ -861,7 +866,7 @@ class TurnsTest(unittest.TestCase):
         import urllib.request
         from http.server import ThreadingHTTPServer
 
-        server = ThreadingHTTPServer(("127.0.0.1", 0), card.turns_handler(self.turns))
+        server = ThreadingHTTPServer(("127.0.0.1", 0), hold_api.turns_handler(self.turns))
         threading.Thread(target=server.serve_forever, daemon=True).start()
         self.addCleanup(server.server_close)
         self.addCleanup(server.shutdown)
@@ -921,7 +926,7 @@ class TurnsTest(unittest.TestCase):
         import struct
         from http.server import ThreadingHTTPServer
 
-        server = ThreadingHTTPServer(("127.0.0.1", 0), card.turns_handler(self.turns))
+        server = ThreadingHTTPServer(("127.0.0.1", 0), hold_api.turns_handler(self.turns))
         threading.Thread(target=server.serve_forever, daemon=True).start()
         self.addCleanup(server.server_close)
         self.addCleanup(server.shutdown)
@@ -947,7 +952,7 @@ class TurnsTest(unittest.TestCase):
         import socket
         from http.server import ThreadingHTTPServer
 
-        server = ThreadingHTTPServer(("127.0.0.1", 0), card.turns_handler(self.turns))
+        server = ThreadingHTTPServer(("127.0.0.1", 0), hold_api.turns_handler(self.turns))
         threading.Thread(target=server.serve_forever, daemon=True).start()
         self.addCleanup(server.server_close)
         self.addCleanup(server.shutdown)
@@ -974,7 +979,7 @@ class TurnsTest(unittest.TestCase):
 
         import turn
 
-        server = ThreadingHTTPServer(("127.0.0.1", 0), card.turns_handler(self.turns))
+        server = ThreadingHTTPServer(("127.0.0.1", 0), hold_api.turns_handler(self.turns))
         threading.Thread(target=server.serve_forever, daemon=True).start()
         self.addCleanup(server.server_close)
         self.addCleanup(server.shutdown)
@@ -1003,7 +1008,7 @@ class TurnsTest(unittest.TestCase):
 
         import turn
 
-        server = ThreadingHTTPServer(("127.0.0.1", 0), card.turns_handler(self.turns))
+        server = ThreadingHTTPServer(("127.0.0.1", 0), hold_api.turns_handler(self.turns))
         threading.Thread(target=server.serve_forever, daemon=True).start()
         self.addCleanup(server.server_close)
         self.addCleanup(server.shutdown)
@@ -1033,7 +1038,7 @@ class TurnsTest(unittest.TestCase):
 
         import turn
 
-        server = ThreadingHTTPServer(("127.0.0.1", 0), card.turns_handler(self.turns))
+        server = ThreadingHTTPServer(("127.0.0.1", 0), hold_api.turns_handler(self.turns))
         threading.Thread(target=server.serve_forever, daemon=True).start()
         self.addCleanup(server.server_close)
         self.addCleanup(server.shutdown)
@@ -1221,12 +1226,12 @@ class PlacesTest(unittest.TestCase):
         self.addCleanup(lambda: __import__("shutil").rmtree(root))
         path = Path(root) / "occupants"
         path.write_text("voice=painter\n")
-        self.occupants = card.Occupants(path, Path(root) / "log", claimants=lambda: [TESTER])
+        self.occupants = occupants_mod.Occupants(path, Path(root) / "log", claimants=lambda: [TESTER])
         self.occupants.read()
         self.now = 0.0
         self.claim: str | None = None
         self.held: list[int] = []
-        self.turns = card.Turns(self.occupants, Path(root) / ".gpu.lock", lambda: self.claim,
+        self.turns = hold_queue.Turns(self.occupants, Path(root) / ".gpu.lock", lambda: self.claim,
                                 holders=lambda lock, mine: self.held, clock=lambda: self.now,
                                 claim_holds=lambda: True, waiters=lambda lock, mine: [])
 
@@ -1256,7 +1261,7 @@ class PlacesTest(unittest.TestCase):
         self.assertEqual((earlier["turn"], earlier["waitsFor"]), (True, None))
         self.turns.done(earlier["id"])
         # The places lapse once the master stops handing them, and the line moves on.
-        self.now = 10.0 + card.PLACES_LAPSE_S + 1.0
+        self.now = 10.0 + hold_queue.PLACES_LAPSE_S + 1.0
         self.assertEqual(self.turns.state()["places"], [])
         self.assertTrue(self.turns.again(later["id"])["turn"])
 
@@ -1421,7 +1426,7 @@ class ClaimWatchTest(unittest.TestCase):
             self.asked_card.append((None if path is None else path.name, prefix))
             return self.card_holds
 
-        self.watch = card.ClaimWatch(lambda: self.declared, lambda name, seen: self.said.append(f"{name}: {seen}"),
+        self.watch = claims.ClaimWatch(lambda: self.declared, lambda name, seen: self.said.append(f"{name}: {seen}"),
                                      lambda name: self.said.append(f"{name}: ended"),
                                      containers=lambda prefix: self.running.get(prefix, []),
                                      asked=lambda name: name in self.asked, cgroup=cgroup,
@@ -1541,7 +1546,7 @@ class ClaimOnCardTest(unittest.TestCase):
         (self.proc / str(pid) / "cgroup").write_text(f"0::{cgroup}\n")
 
     def on_card(self, cgroup: Path | None, containers: str | None, running: list[int] | None) -> list[int] | None:
-        return card.claim_on_card(cgroup, containers, running, root=self.cgroups, proc=self.proc, names=lambda: self.listed)
+        return claims.claim_on_card(cgroup, containers, running, root=self.cgroups, proc=self.proc, names=lambda: self.listed)
 
     def test_a_process_in_a_container_named_for_the_claimant_is_its_own(self) -> None:
         self.assertEqual(self.on_card(None, "tester-", [101, 102, 103, 104]), [102])
@@ -1555,8 +1560,8 @@ class ClaimOnCardTest(unittest.TestCase):
         self.assertIsNone(self.on_card(None, "tester-", None))
 
     def test_the_running_containers_named_for_the_claimant(self) -> None:
-        self.assertEqual(card.claim_containers("tester-", lambda: self.listed), ["tester-1"])
-        self.assertEqual(card.claim_containers("tester-", lambda: {}), [])
+        self.assertEqual(claims.claim_containers("tester-", lambda: self.listed), ["tester-1"])
+        self.assertEqual(claims.claim_containers("tester-", lambda: {}), [])
 
 
 class StandInOwner:
@@ -1731,7 +1736,7 @@ class OwnersTest(unittest.IsolatedAsyncioTestCase):
         # The host memory this test weighs is the rules' bound, not the machine's: a machine with little
         # available would send every dump to the store and test nothing of the accounting.
         self.broker.units = units.Units("model", self.lent, self.store, available=lambda: 40 << 30)
-        self.api = card.UnitsApi(self.broker, None, self.store, self.root / "rules.json", "v", owners=self.owners)
+        self.api = hold_api.UnitsApi(self.broker, None, self.store, self.root / "rules.json", "v", owners=self.owners)
 
     async def test_only_an_owner_placed_on_the_node_and_not_the_lent_one_is_read(self) -> None:
         await self.owners.refresh()
@@ -1746,7 +1751,7 @@ class OwnersTest(unittest.IsolatedAsyncioTestCase):
         await self.broker.units.refresh()
         await self.owners.refresh()
         turns = __import__("types").SimpleNamespace(state=lambda: {})
-        api = card.UnitsApi(self.broker, turns, self.store, self.root / "rules.json", "v", owners=self.owners)
+        api = hold_api.UnitsApi(self.broker, turns, self.store, self.root / "rules.json", "v", owners=self.owners)
         shown = api.state()
         # the stage's use waiting is never read as the lent owner's
         self.assertEqual(shown["stage"], {"waiting": False, "waitingMs": 0, "graphs": 5, "waits": 0, "waitedMs": 0})
@@ -1805,11 +1810,11 @@ class LentTurnTest(unittest.IsolatedAsyncioTestCase):
         self.addCleanup(lambda: __import__("shutil").rmtree(root))
         path = root / "occupants"
         path.write_text("voice model=coder\n")
-        occupants = card.Occupants(path, root / "log", claimants=lambda: [])
+        occupants = occupants_mod.Occupants(path, root / "log", claimants=lambda: [])
         occupants.read()
         self.now = 100.0
         self.held: list[int] = []
-        self.turns = card.Turns(occupants, root / ".gpu.lock", lambda: None, holders=lambda lock, mine: self.held,
+        self.turns = hold_queue.Turns(occupants, root / ".gpu.lock", lambda: None, holders=lambda lock, mine: self.held,
                                 clock=lambda: self.now)
 
     def lent_turn(self) -> str:
@@ -2064,7 +2069,7 @@ class LentTurnTest(unittest.IsolatedAsyncioTestCase):
 
     async def test_the_units_state_names_the_graphs_the_owner_has_computed(self) -> None:
         broker, owner = await self.lent_broker()
-        api = card.UnitsApi(broker, self.turns, None, broker.pieces / "rules.json", "v")
+        api = hold_api.UnitsApi(broker, self.turns, None, broker.pieces / "rules.json", "v")
         await broker.units.refresh()
         self.assertEqual(api.state()["stage"], {"waiting": False, "waitingMs": 0, "graphs": owner.graphs,
                                                 "waits": 0, "waitedMs": 0})
@@ -2084,9 +2089,9 @@ class HandOnTest(unittest.IsolatedAsyncioTestCase):
             made.truncate(1 << 36)
         occupants_file = root / "occupants"
         occupants_file.write_text("model=coder\n")
-        occupants = card.Occupants(occupants_file, root / "log", claimants=lambda: [])
+        occupants = occupants_mod.Occupants(occupants_file, root / "log", claimants=lambda: [])
         occupants.read()
-        self.turns = card.Turns(occupants, root / ".gpu.lock", lambda: None, holders=lambda lock, mine: [])
+        self.turns = hold_queue.Turns(occupants, root / ".gpu.lock", lambda: None, holders=lambda lock, mine: [])
         self.owner = StandInOwner([(1, "weights", 1 << 30), (2, "compute", 1 << 28)])
         self.broker = card.Card("k", "127.0.0.1", root / ".gpu.lock", [], root)
         self.broker.units = units.Units("model", self.owner, units.Store(root / "units.store"))
@@ -2094,7 +2099,7 @@ class HandOnTest(unittest.IsolatedAsyncioTestCase):
         self.broker.ticket = self.turns.ask("model", local=True)["id"]
         self.broker.hold_lock = os.open(root / ".gpu.lock", os.O_RDWR | os.O_CREAT, 0o666)
         self.addCleanup(lambda: self.broker.hold_lock is not None and os.close(self.broker.hold_lock))
-        self.api = card.UnitsApi(self.broker, self.turns, self.broker.units.store, root / "rules.json", "v")
+        self.api = hold_api.UnitsApi(self.broker, self.turns, self.broker.units.store, root / "rules.json", "v")
         self.api.loop = asyncio.get_running_loop()
         await self.broker.units.refresh()
 
@@ -2107,21 +2112,21 @@ class HandOnTest(unittest.IsolatedAsyncioTestCase):
         self.owner.ask = weights_refused  # type: ignore[method-assign]
         # the first of two units asked out goes, the master saying more follow: the hold keeps the card
         status, answer = await asyncio.to_thread(self.api.move_one, "model/compute", units.EVICTED, "coder asked", True)
-        self.assertEqual((status, answer["name"], answer["state"] != units.RESIDENT), (card.HTTPStatus.OK, "model/compute", True))
+        self.assertEqual((status, answer["name"], answer["state"] != units.RESIDENT), (HTTPStatus.OK, "model/compute", True))
         self.assertIsNotNone(self.broker.hold_lock)
         status, answer = await asyncio.to_thread(self.api.move_one, "model/weights", units.EVICTED, "coder asked")
-        self.assertEqual((status, answer["code"]), (card.HTTPStatus.CONFLICT, "conflict"))
+        self.assertEqual((status, answer["code"]), (HTTPStatus.CONFLICT, "conflict"))
         self.assertIn("model/weights: ERROR out of host memory", answer["error"])
         self.assertIsNotNone(self.broker.hold_lock)
         self.assertIn(self.broker.ticket, self.turns.tickets)
         # tried again with the owner answering: the last goes out and the card is handed on
         self.owner.ask = original  # type: ignore[method-assign]
         status, answer = await asyncio.to_thread(self.api.move_one, "model/weights", units.EVICTED, "coder asked")
-        self.assertEqual((status, answer["state"] != units.RESIDENT), (card.HTTPStatus.OK, True))
+        self.assertEqual((status, answer["state"] != units.RESIDENT), (HTTPStatus.OK, True))
         self.assertIsNone(self.broker.hold_lock)
         self.assertEqual(self.turns.tickets, {})
         self.assertEqual(await asyncio.to_thread(self.api.move_one, "model/nothing", units.EVICTED, "coder asked"),
-                         (card.HTTPStatus.NOT_FOUND, {"code": "not-found", "error": "no unit model/nothing stands on this card"}))
+                         (HTTPStatus.NOT_FOUND, {"code": "not-found", "error": "no unit model/nothing stands on this card"}))
 
 
 class ClaimLowersTest(unittest.IsolatedAsyncioTestCase):
@@ -2564,7 +2569,7 @@ class HoldServerTest(unittest.TestCase):
             def log_message(self, format: str, *args: object) -> None:  # noqa: A002
                 pass
 
-        server = card.HoldServer(("127.0.0.1", 0), Slow)
+        server = hold_api.HoldServer(("127.0.0.1", 0), Slow)
         threading.Thread(target=server.serve_forever, daemon=True).start()
         self.addCleanup(server.server_close)
         self.addCleanup(server.shutdown)
@@ -2609,7 +2614,7 @@ class StopCardTest(unittest.IsolatedAsyncioTestCase):
             rpc_port = probe.getsockname()[1]
         broker = card.Card(self.KEY, "127.0.0.1", None, [sys.executable, "-c", self.RPC, str(rpc_port)],
                            pieces, rpc_port=rpc_port)
-        stop = card.Stop(deadline_s=5.0)
+        stop = hold_api.Stop(deadline_s=5.0)
         stop.lend_server = await asyncio.start_server(stop.holds(broker.serve), "127.0.0.1", 0)
         self.addCleanup(lambda: stop.lend_server and stop.lend_server.close())
         port = stop.lend_server.sockets[0].getsockname()[1]

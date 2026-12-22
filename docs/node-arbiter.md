@@ -628,9 +628,9 @@ no service's own install runs it.
 
 ## The installation
 
-- **Where it stands:** `~/bmo-card` in the node's account, holding `card.py`, `desktop.py`, `units.py`,
-  `turn.py`, its pinned `pyproject.toml`, its `VERSION` and its own venv on uv's Python 3.12; NVML's
-  binding is its one dependency. Its dump store and the control sockets of its units' owners lie in
+- **Where it stands:** `~/bmo-card` in the node's account, holding `card.py`, `occupants.py`, `hold_queue.py`,
+  `claims.py`, `hold_api.py`, `desktop.py`, `units.py`, `turn.py`, its pinned `pyproject.toml`, its `VERSION`
+  and its own venv on uv's Python 3.12; NVML's binding is its one dependency. Its dump store and the control sockets of its units' owners lie in
   `~/.local/share/bmo-card/`.
 - **The unit,** `bmo-card.service`, a systemd user unit that restarts on any exit, starts with
   `default.target` and reads both settings files. Linger is on for the account, so it stands after a
