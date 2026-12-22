@@ -6,7 +6,7 @@ use std::collections::BTreeSet;
 
 use bmo_arbiter_client::card::UnitState;
 
-use crate::rules::{Eviction, NodeFacts, Rules, Selector, UnitKind, matches, selects};
+use crate::rules::{Eviction, NodeFacts, Rule, Rules, Selector, UnitKind, UnitSpec, matches, selects};
 
 // The most units a card's search weighs at once; a card holds a few.
 const SEARCHED: usize = 16;
@@ -91,6 +91,73 @@ impl Rules {
     Ok(moves + groups.len() as f64 * wait_s)
   }
 
+  /// The units on the card that may give way to the asked one: those the rule names, else those the default
+  /// lets go; one whose move no declaration costs is left out and said in `undeclared`.
+  fn candidates<'a>(
+    &self,
+    node: &'a PictureNode,
+    rule: Option<&Rule>,
+    spec: &UnitSpec,
+    asked: &str,
+    undeclared: &mut BTreeSet<String>,
+  ) -> Vec<&'a PictureUnit> {
+    let asker = spec.service.as_str();
+    let asker_tier = self.tier_of(asker);
+    let priority = spec.priority.0;
+    let resident: Vec<&PictureUnit> =
+      node.units.iter().filter(|unit| on_card(unit.state) && unit.evictable).collect();
+    let named = |patterns: &[String]| -> Vec<&PictureUnit> {
+      resident
+        .iter()
+        .copied()
+        .filter(|unit| patterns.iter().any(|pattern| matches(pattern, &unit.name)))
+        .collect()
+    };
+    let candidates: Vec<&PictureUnit> = match rule.and_then(|one| one.evict.as_ref()) {
+      Some(Eviction::Node) => resident.clone(),
+      Some(Eviction::List(patterns)) | Some(Eviction::Cheapest(patterns)) => named(patterns),
+      // A request rule never says `below` (the rules refuse it as they are read); the default stands: a
+      // resident or on-demand unit that stands on the card gives way to a request of its own class, even
+      // its own service at its own priority (docs/placement.md, 「The rules」); besides those, the units of a
+      // later tier, of another occupant of the asker's own tier, which the turn gate unloads only once that
+      // turn gives way, and of the asker's own service at a lower priority.
+      Some(Eviction::Below(_)) | None => resident
+        .iter()
+        .copied()
+        .filter(|unit| without_node(&unit.name) != without_node(asked))
+        .filter(|unit| {
+          let tier = self.tier_of(&unit.service);
+          if tier != asker_tier {
+            return tier > asker_tier;
+          }
+          let spec = self.spec_of(&unit.name);
+          let yields_when_wanted =
+            spec.is_some_and(|one| matches!(one.kind, UnitKind::Resident | UnitKind::OnDemand));
+          if unit.service != asker || yields_when_wanted {
+            return true;
+          }
+          match spec {
+            Some(one) => one.priority.0 < priority,
+            None => {
+              undeclared.insert(format!("no declaration gives {} its priority", unit.name));
+              false
+            }
+          }
+        })
+        .collect(),
+    };
+    candidates
+      .into_iter()
+      .filter(|unit| match self.move_of(unit) {
+        Ok(_) => true,
+        Err(unknown) => {
+          undeclared.insert(unknown);
+          false
+        }
+      })
+      .collect()
+  }
+
   /// Where an asked unit goes and what goes to make room, by the first rule its request matches, or by
   /// tier, priority and size where none does; a hold where nothing fits.
   pub fn plan(&self, picture: &[PictureNode], request: &Request) -> Decision {
@@ -111,9 +178,6 @@ impl Rules {
         rule: rule_name,
       };
     };
-    let priority = spec.priority.0;
-    let asker = spec.service.as_str();
-    let asker_tier = self.tier_of(asker);
     let wait_s = spec.hold.max_wait_s.0;
     let places: Vec<&PictureNode> = picture
       .iter()
@@ -137,58 +201,7 @@ impl Rules {
         }
       };
       let need = vram + reserve - node.free_mib;
-      let resident: Vec<&PictureUnit> =
-        node.units.iter().filter(|unit| on_card(unit.state) && unit.evictable).collect();
-      let named = |patterns: &[String]| -> Vec<&PictureUnit> {
-        resident
-          .iter()
-          .copied()
-          .filter(|unit| patterns.iter().any(|pattern| matches(pattern, &unit.name)))
-          .collect()
-      };
-      let candidates: Vec<&PictureUnit> = match rule.and_then(|one| one.evict.as_ref()) {
-        Some(Eviction::Node) => resident.clone(),
-        Some(Eviction::List(patterns)) | Some(Eviction::Cheapest(patterns)) => named(patterns),
-        // A request rule never says `below` (the rules refuse it as they are read); the default stands: a
-        // resident or on-demand unit that stands on the card gives way to a request of its own class, even
-        // its own service at its own priority (docs/placement.md, 「The rules」); besides those, the units of a
-        // later tier, of another occupant of the asker's own tier, which the turn gate unloads only once that
-        // turn gives way, and of the asker's own service at a lower priority.
-        Some(Eviction::Below(_)) | None => resident
-          .iter()
-          .copied()
-          .filter(|unit| without_node(&unit.name) != without_node(&request.unit))
-          .filter(|unit| {
-            let tier = self.tier_of(&unit.service);
-            if tier != asker_tier {
-              return tier > asker_tier;
-            }
-            let spec = self.spec_of(&unit.name);
-            let yields_when_wanted =
-              spec.is_some_and(|one| matches!(one.kind, UnitKind::Resident | UnitKind::OnDemand));
-            if unit.service != asker || yields_when_wanted {
-              return true;
-            }
-            match spec {
-              Some(one) => one.priority.0 < priority,
-              None => {
-                undeclared.insert(format!("no declaration gives {} its priority", unit.name));
-                false
-              }
-            }
-          })
-          .collect(),
-      };
-      let candidates: Vec<&PictureUnit> = candidates
-        .into_iter()
-        .filter(|unit| match self.move_of(unit) {
-          Ok(_) => true,
-          Err(unknown) => {
-            undeclared.insert(unknown);
-            false
-          }
-        })
-        .collect();
+      let candidates = self.candidates(node, rule, spec, &request.unit, &mut undeclared);
       let apart = spec.apart.as_slice();
       let must_go: Vec<&PictureUnit> = node
         .units
@@ -255,45 +268,45 @@ impl Rules {
         rule: rule_name,
       };
     }
-    let reason = if places.is_empty() {
-      format!("no node may hold {} now", request.unit)
-    } else {
-      let mut stuck: Vec<String> = places
-        .iter()
-        .flat_map(|node| {
-          node
-            .units
-            .iter()
-            .filter(|unit| on_card(unit.state) && !unit.evictable)
-            .map(|unit| unit.name.clone())
-        })
-        .collect();
-      stuck.sort();
-      stuck.dedup();
-      if stuck.is_empty() {
-        format!(
-          "no card can be emptied enough to hold {} ({} MiB)",
-          request.unit,
-          crate::yaml::js_number(vram)
-        )
-      } else {
-        format!(
-          "no card can be emptied enough to hold {} ({} MiB); no owner can unload {}",
-          request.unit,
-          crate::yaml::js_number(vram),
-          stuck.join(", ")
-        )
-      }
-    };
-    let reason = if undeclared.is_empty() {
-      reason
-    } else {
-      format!("{reason}; {}", undeclared.into_iter().collect::<Vec<_>>().join("; "))
-    };
     Decision::Hold {
-      reason,
+      reason: refusal(&places, &request.unit, vram, undeclared),
       rule: rule_name,
     }
+  }
+}
+
+/// Why no node takes the asked unit, with what no declaration gives said after it.
+fn refusal(places: &[&PictureNode], asked: &str, vram: f64, undeclared: BTreeSet<String>) -> String {
+  let reason = if places.is_empty() {
+    format!("no node may hold {} now", asked)
+  } else {
+    let mut stuck: Vec<String> = places
+      .iter()
+      .flat_map(|node| {
+        node
+          .units
+          .iter()
+          .filter(|unit| on_card(unit.state) && !unit.evictable)
+          .map(|unit| unit.name.clone())
+      })
+      .collect();
+    stuck.sort();
+    stuck.dedup();
+    if stuck.is_empty() {
+      format!("no card can be emptied enough to hold {} ({} MiB)", asked, crate::yaml::js_number(vram))
+    } else {
+      format!(
+        "no card can be emptied enough to hold {} ({} MiB); no owner can unload {}",
+        asked,
+        crate::yaml::js_number(vram),
+        stuck.join(", ")
+      )
+    }
+  };
+  if undeclared.is_empty() {
+    reason
+  } else {
+    format!("{reason}; {}", undeclared.into_iter().collect::<Vec<_>>().join("; "))
   }
 }
 
