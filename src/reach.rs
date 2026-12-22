@@ -18,6 +18,11 @@ use tokio::process::Command;
 
 use crate::admission::{ACCOUNT_URL, NAMESPACE};
 
+/// Where the master's slave answers on each node's loopback.
+pub(crate) const SLAVE: &str = "http://127.0.0.1:7439";
+/// The command a node answers its slave's card to.
+pub(crate) const SLAVE_UNITS: &str = "curl -s http://127.0.0.1:7439/card";
+
 /// A future boxed to be handed across a trait object.
 pub type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
 
@@ -60,7 +65,7 @@ impl RunResult {
   }
 }
 
-fn tail(text: &str, chars: usize) -> &str {
+pub(crate) fn tail(text: &str, chars: usize) -> &str {
   let count = text.chars().count();
   if count <= chars {
     return text;

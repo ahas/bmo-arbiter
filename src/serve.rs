@@ -36,6 +36,7 @@ use crate::master::{BoxFuture, Master, Reached, World};
 use crate::picture::detail_from;
 use crate::placement::{AdapterAnswer, Declaration, Hands, Placer, Say, write_whole};
 use crate::reach::{NodeRegistry, NodeShell};
+use crate::rules::occupant_word;
 use crate::usage::usage_of;
 
 /// The address the API answers on, the token it takes, how often the rounds go, and how long a stop drains.
@@ -535,13 +536,6 @@ async fn give_back_demand(State(app): State<App>, Named(id): Named<String>) -> R
   StatusCode::NO_CONTENT.into_response()
 }
 
-/// Whether a word may name a service: lower-case letters, digits and hyphens.
-fn service_word(name: &str) -> bool {
-  let mut chars = name.chars();
-  chars.next().is_some_and(|first| first.is_ascii_lowercase() || first.is_ascii_digit())
-    && chars.all(|one| one.is_ascii_lowercase() || one.is_ascii_digit() || one == '-')
-}
-
 /// What a service hands in of its units, held to its shape before it is written: a `units` object whose
 /// every name is the service's own and whose every detail reads.
 fn description(service: &str, body: &[u8]) -> Result<Description, Refusal> {
@@ -566,7 +560,7 @@ fn description(service: &str, body: &[u8]) -> Result<Description, Refusal> {
 /// A service's description of its units written whole into the master's store, replacing what it said
 /// before (docs/api.md, 「Unit descriptions」); the master reads it again within its next round.
 async fn describe(State(app): State<App>, Named(service): Named<String>, body: Bytes) -> Response {
-  if !service_word(&service) {
+  if !occupant_word(&service) {
     return refused(
       ErrorCode::NameRule,
       format!("{service} is not a service's name: lower-case letters, digits and hyphens"),

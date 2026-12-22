@@ -4,15 +4,17 @@
 
 use std::path::{Path, PathBuf};
 
-use crate::install::{InstallOptions, Timing, install, rival_units_from_env};
+use crate::install::{
+  CARD_CONFIG, InstallOptions, OCCUPANTS_FILE, Timing, home_command, install, parse_home,
+  rival_units_from_env,
+};
 use crate::machine::probe_machine;
 use crate::master::BoxFuture;
 use crate::placement::{AdapterAnswer, Declaration, Hands, NodeRow, Say, declarations};
-use crate::reach::{NodeRegistry, NodeShell, bun, run_streaming};
+use crate::reach::{NodeRegistry, NodeShell, SLAVE_UNITS, bun, run_streaming, tail};
 use crate::rules::{NodeFacts, read_rules, rules_path};
-use crate::verbs::{SLAVE_UNITS, carry_rules, log_push, slave_desktop, with_declared};
+use crate::verbs::{carry_rules, log_push, slave_desktop, with_declared};
 
-const OCCUPANTS: &str = ".config/bmo-card/occupants";
 const NONE_MARK: &str = "__BMO_NO_OCCUPANTS__";
 
 pub struct LiveHands {
@@ -44,10 +46,7 @@ pub fn answer_of(stdout: &str, code: i32, stderr: &str) -> AdapterAnswer {
     Ok(answer) => answer,
     Err(_) => {
       let said = if stderr.trim().is_empty() { last } else { stderr.trim() };
-      AdapterAnswer::refused(format!(
-        "the adapter gave no answer (exit code {code}): {}",
-        said.chars().rev().take(300).collect::<String>().chars().rev().collect::<String>()
-      ))
+      AdapterAnswer::refused(format!("the adapter gave no answer (exit code {code}): {}", tail(said, 300)))
     }
   }
 }
@@ -87,7 +86,7 @@ impl Hands for LiveHands {
   fn occupants<'a>(&'a self, node: &'a str) -> BoxFuture<'a, Result<Option<String>, String>> {
     Box::pin(async move {
       let shell = self.shell(node).await?;
-      let ran = shell.exec(&format!("cat ~/{OCCUPANTS} 2>/dev/null || echo {NONE_MARK}")).await;
+      let ran = shell.exec(&format!("cat ~/{OCCUPANTS_FILE} 2>/dev/null || echo {NONE_MARK}")).await;
       if !ran.ok() {
         return Err(ran.fault());
       }
@@ -104,17 +103,12 @@ impl Hands for LiveHands {
     Box::pin(async move {
       let shell = self.shell(node).await?;
       let Some(order) = order else {
-        let ran = shell.exec(&format!("rm -f ~/{OCCUPANTS}")).await;
+        let ran = shell.exec(&format!("rm -f ~/{OCCUPANTS_FILE}")).await;
         return if ran.ok() { Ok(()) } else { Err(ran.fault()) };
       };
       // A transfer opens the path it is handed with no shell in the way, so it is named from the home.
-      let asked = shell.exec("echo HOME=$HOME").await;
-      let home = asked
-        .stdout
-        .lines()
-        .find_map(|line| line.strip_prefix("HOME="))
-        .map(str::trim)
-        .filter(|home| home.starts_with('/'));
+      let asked = shell.exec(&home_command()).await;
+      let home = parse_home(&asked.stdout);
       let Some(home) = home else {
         return Err(format!("{node} did not answer: {}", asked.fault()));
       };
@@ -124,15 +118,15 @@ impl Hands for LiveHands {
         .map_err(|fault| fault.to_string())?;
       let local = scratch.path().join("occupants");
       std::fs::write(&local, format!("{order}\n")).map_err(|fault| fault.to_string())?;
-      let made = shell.exec("mkdir -p ~/.config/bmo-card").await;
+      let made = shell.exec(&format!("mkdir -p ~/{CARD_CONFIG}")).await;
       if !made.ok() {
         return Err(made.fault());
       }
-      let carried = shell.upload(&local, &format!("{home}/{OCCUPANTS}.partial")).await;
+      let carried = shell.upload(&local, &format!("{home}/{OCCUPANTS_FILE}.partial")).await;
       if !carried.ok() {
         return Err(carried.fault());
       }
-      let moved = shell.exec(&format!("mv ~/{OCCUPANTS}.partial ~/{OCCUPANTS}")).await;
+      let moved = shell.exec(&format!("mv ~/{OCCUPANTS_FILE}.partial ~/{OCCUPANTS_FILE}")).await;
       if moved.ok() { Ok(()) } else { Err(moved.fault()) }
     })
   }

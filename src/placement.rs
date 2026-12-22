@@ -9,10 +9,11 @@ use std::sync::{Arc, Mutex};
 
 use bmo_arbiter_client::cluster::{PlacedService, PlacementUnderWay};
 use bmo_arbiter_client::placements::PlacementKind;
+use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
 use crate::reach::BoxFuture;
-use crate::rules::{DEFAULT_TIER, Num, RULES_FILE, read_rules, role_services};
+use crate::rules::{DEFAULT_TIER, Num, RULES_FILE, occupant_word, read_rules, role_services};
 
 /// Where a declaration stands among a root's files: `<service>.card.toml`.
 pub const DECLARATION_SUFFIX: &str = ".card.toml";
@@ -193,12 +194,6 @@ pub fn tiers_of(given: &BTreeMap<String, Num>, declarations: &[Declaration]) -> 
     tiers.entry(one.service.clone()).or_insert(one.tier.unwrap_or(Num(DEFAULT_TIER)));
   }
   tiers
-}
-
-fn occupant_word(name: &str) -> bool {
-  let mut chars = name.chars();
-  chars.next().is_some_and(|first| first.is_ascii_lowercase() || first.is_ascii_digit())
-    && chars.all(|one| one.is_ascii_lowercase() || one.is_ascii_digit() || one == '-')
 }
 
 /// Whether a root stands in a git work tree, so its declarations are the ones its index holds.
@@ -610,13 +605,16 @@ fn refuse(why: String) -> Stopped {
   Stopped { step: None, why }
 }
 
+/// Each service's nodes, beside the rules file.
+pub(crate) const SERVICES_FILE: &str = "services.json";
+
 impl Placer {
   pub fn new(hands: Arc<dyn Hands>, placements_dir: &Path, board: Arc<Mutex<Board>>) -> Self {
     Placer {
       hands,
       declarations: Mutex::default(),
       rules_file: placements_dir.join(RULES_FILE),
-      state_file: placements_dir.join("services.json"),
+      state_file: placements_dir.join(SERVICES_FILE),
       journal_file: placements_dir.join("services-request.json"),
       board,
       read_tiers: Mutex::new(None),
@@ -683,14 +681,7 @@ impl Placer {
   /// The master's state as it stands; none before the first adoption, and the fault, naming the file, where
   /// it cannot be read.
   pub fn state(&self) -> Result<Option<Placements>, String> {
-    let text = match std::fs::read_to_string(&self.state_file) {
-      Ok(text) => text,
-      Err(fault) if fault.kind() == std::io::ErrorKind::NotFound => return Ok(None),
-      Err(fault) => return Err(format!("{}: {fault}", self.state_file.display())),
-    };
-    serde_json::from_str(&text)
-      .map(Some)
-      .map_err(|fault| format!("{}: {fault}", self.state_file.display()))
+    read_whole(&self.state_file)
   }
 
   fn save_state(&self, placements: &Placements) -> Result<(), String> {
@@ -705,14 +696,7 @@ impl Placer {
   /// The journal of a request under way: none where there is no file, the fault naming the file where it does
   /// not read.
   fn journal(&self) -> Result<Option<Journal>, String> {
-    let text = match std::fs::read_to_string(&self.journal_file) {
-      Ok(text) => text,
-      Err(fault) if fault.kind() == std::io::ErrorKind::NotFound => return Ok(None),
-      Err(fault) => return Err(format!("{}: {fault}", self.journal_file.display())),
-    };
-    serde_json::from_str(&text)
-      .map(Some)
-      .map_err(|fault| format!("{}: {fault}", self.journal_file.display()))
+    read_whole(&self.journal_file)
   }
 
   fn save_journal(&self, journal: &Journal) -> Result<(), String> {
@@ -1278,6 +1262,17 @@ impl Placer {
 
 fn words(nodes: &[String]) -> String {
   if nodes.is_empty() { "(none)".to_owned() } else { nodes.join(", ") }
+}
+
+/// A saved file read whole: none where there is no file, the fault naming the file where it does not read.
+pub(crate) fn read_whole<T: DeserializeOwned>(path: &Path) -> Result<Option<T>, String> {
+  let named = |fault: &dyn std::fmt::Display| format!("{}: {fault}", path.display());
+  let text = match std::fs::read_to_string(path) {
+    Ok(text) => text,
+    Err(fault) if fault.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+    Err(fault) => return Err(named(&fault)),
+  };
+  serde_json::from_str(&text).map(Some).map_err(|fault| named(&fault))
 }
 
 /// A file written beside its name and renamed over it, so no reader sees half of it.

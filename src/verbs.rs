@@ -2,22 +2,17 @@
 //! (docs/placement.md, 「The rules」): what a person or an install runs, apart from the master
 //! that serves.
 
-use std::fs::OpenOptions;
-use std::io::Write;
 use std::path::{Path, PathBuf};
 
 use sha2::{Digest, Sha256};
 
+use crate::install::CARD_CONFIG;
 use crate::placement::{declarations, tiers_of};
-use crate::reach::{NodeRegistry, NodeShell};
-use crate::rules::{Dump, NodeFacts, Num, RamFree, Rules, read_rules, rules_path, selects};
-
-/// Where the master's slave answers on each node's loopback.
-pub const SLAVE_UNITS: &str = "curl -s http://127.0.0.1:7439/card";
+use crate::reach::{NodeRegistry, NodeShell, SLAVE_UNITS};
+use crate::rules::{Dump, NodeFacts, Num, RamFree, Rules, log_rules, read_rules, rules_path, selects};
 
 // Where a node keeps the rules it was pushed, under its account's home.
-const NODE_RULES: &str = ".config/bmo-card/rules.json";
-const NODE_CONFIG: &str = ".config/bmo-card";
+const NODE_RULES_FILE: &str = "rules.json";
 
 /// What the verbs stand on (docs/api.md, 「Settings」): the data root the rules are under, the arbiter's own
 /// tree, the roots the services' declarations are read from, and the node service, or why none is named.
@@ -238,11 +233,8 @@ pub fn check_lines(rules: &Rules, nodes: &[NodeFacts]) -> Vec<String> {
 /// kept back, said as a fault; the cards are the nodes whose slave gave one, and a unit none of them may
 /// hold is not judged. A node no group chooses is a fault of its own and holds no unit's room.
 pub fn misfits(rules: &Rules, cards: &[(NodeFacts, f64)]) -> Vec<String> {
-  let mut faults: Vec<String> = cards
-    .iter()
-    .filter(|(node, _)| rules.group_of(node).is_none())
-    .map(|(node, _)| format!("no declaration gives {} its reserve_mib", node.name))
-    .collect();
+  let mut faults: Vec<String> =
+    cards.iter().filter_map(|(node, _)| rules.reserve_mib(node).err()).collect();
   for spec in &rules.units {
     let Some(vram) = spec.vram_mib else { continue };
     let widest = cards
@@ -286,9 +278,10 @@ pub async fn carry_rules(shell: &NodeShell, part: &Rules) -> Result<String, Stri
   if !carried.ok() {
     return Err(carried.fault());
   }
+  let rules = format!("{CARD_CONFIG}/{NODE_RULES_FILE}");
   let placed = shell
     .exec(&format!(
-      "mkdir -p ~/{NODE_CONFIG} && mv /tmp/bmo-card-rules.json ~/{NODE_RULES}.partial && mv ~/{NODE_RULES}.partial ~/{NODE_RULES}"
+      "mkdir -p ~/{CARD_CONFIG} && mv /tmp/bmo-card-rules.json ~/{rules}.partial && mv ~/{rules}.partial ~/{rules}"
     ))
     .await;
   if !placed.ok() {
@@ -299,12 +292,6 @@ pub async fn carry_rules(shell: &NodeShell, part: &Rules) -> Result<String, Stri
 
 /// One push written down beside the rules file.
 pub fn log_push(data_root: &Path, node: &str, hash: &str) {
-  let path = data_root.join("placements").join("card-rules.log");
-  let line = format!(
-    "{} push {node} {hash}\n",
-    chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true)
-  );
-  if let Ok(mut file) = OpenOptions::new().create(true).append(true).open(path) {
-    let _ = file.write_all(line.as_bytes());
-  }
+  let stamp = chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true);
+  log_rules(&data_root.join("placements"), &stamp, &format!("push {node} {hash}"));
 }

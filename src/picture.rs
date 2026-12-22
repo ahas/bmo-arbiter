@@ -12,7 +12,7 @@ pub use bmo_arbiter_client::cluster::LinkState;
 pub use bmo_arbiter_client::descriptions::{Blocks, UnitDetail};
 use serde_json::Value;
 
-use crate::plan::{PictureNode, PictureUnit, UnitState};
+use crate::plan::{PictureNode, PictureUnit};
 use crate::rules::{NodeFacts, Num};
 
 /// A unit as its slave said it, named with its node.
@@ -205,15 +205,22 @@ pub fn card_from(card: &Card, node: &str) -> CardView {
   }
 }
 
+impl NodeView {
+  /// What the rules choose a node by.
+  pub fn facts(&self) -> NodeFacts {
+    NodeFacts {
+      name: self.name.clone(),
+      role: self.role.clone(),
+      desktop: self.desktop,
+    }
+  }
+}
+
 /// A node as the planner reads it: its facts, its card's free memory and its units.
 pub fn plannable(node: &NodeView) -> Option<PictureNode> {
   let card = node.cards.first()?;
   Some(PictureNode {
-    facts: NodeFacts {
-      name: node.name.clone(),
-      role: node.role.clone(),
-      desktop: node.desktop,
-    },
+    facts: node.facts(),
     free_mib: card.free_mib?.0,
     total_mib: card.total_mib?.0,
     claimed_by: card.claim.as_ref().map(|claim| claim.claimant_name.clone()),
@@ -224,12 +231,7 @@ pub fn plannable(node: &NodeView) -> Option<PictureNode> {
         name: unit.name.clone(),
         service: unit.service.clone(),
         vram_mib: unit.vram_mib.0,
-        state: match unit.state {
-          UnitPlace::Resident => UnitState::Resident,
-          UnitPlace::Ram => UnitState::Ram,
-          UnitPlace::Evicted => UnitState::Evicted,
-          UnitPlace::Mixed => UnitState::Mixed,
-        },
+        state: unit.state,
         evictable: unit.evictable,
         load_s: unit.load_ms.map(|ms| ms as f64 / 1000.0),
         unload_s: unit.unload_ms.map(|ms| ms as f64 / 1000.0),

@@ -12,7 +12,7 @@ use regex::Regex;
 use serde_json::Value;
 
 use crate::machine::{Card, Machine, probe_machine};
-use crate::reach::{NodeCalls, RunResult};
+use crate::reach::{NodeCalls, RunResult, SLAVE, SLAVE_UNITS};
 
 /// The arbiter's folder in the node account's home.
 pub const CARD_DIR: &str = "bmo-card";
@@ -113,7 +113,7 @@ pub fn store_bytes(card: &Card, gib: Option<f64>) -> u64 {
 
 /// The arbiter's own account of its units, which says what lies out in the store.
 pub fn units_ask_command() -> String {
-  "curl -s http://127.0.0.1:7439/card || true".to_owned()
+  format!("{SLAVE_UNITS} || true")
 }
 
 /// The units out in the store, wholly or in part, out of the units' answer; none where no arbiter
@@ -222,7 +222,7 @@ pub fn active_command(unit: &str) -> String {
 pub fn standing_command() -> String {
   format!(
     "{RUNTIME}; systemctl --user show {CARD_UNIT} -p ActiveState -p SubState -p MainPID -p ExecMainStatus; \
-     echo \"{HEALTH_MARK} $(curl -s http://127.0.0.1:7439/health || true)\""
+     echo \"{HEALTH_MARK} $(curl -s {SLAVE}/health || true)\""
   )
 }
 

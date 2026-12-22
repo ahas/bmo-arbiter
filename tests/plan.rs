@@ -3,8 +3,9 @@
 
 use crate::fixtures;
 
-use bmo_arbiter::plan::{Decision, PictureNode, PictureUnit, Request, UnitState};
+use bmo_arbiter::plan::{Decision, PictureNode, PictureUnit, Request};
 use bmo_arbiter::rules::{NodeFacts, RULES_FILE, Rules, parse_rules};
+use bmo_arbiter_client::card::UnitState;
 
 fn rules() -> Rules {
   parse_rules(fixtures::RULES, RULES_FILE).unwrap()

@@ -3,7 +3,7 @@
 //! and memory come first, and its card's name and size. Nothing of it is written into this repository; an
 //! install asks it afresh every time.
 
-use crate::reach::NodeCalls;
+use crate::reach::{NodeCalls, tail};
 
 /// The first card of a machine, as its driver names and sizes it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -74,11 +74,11 @@ pub async fn probe_machine(calls: &dyn NodeCalls) -> Result<Machine, String> {
   let machine = if asked.code == 0 { parse_machine(&asked.stdout) } else { None };
   machine.ok_or_else(|| {
     let said = if asked.stderr.trim().is_empty() { asked.stdout.trim() } else { asked.stderr.trim() };
-    let tail: String = said.chars().rev().take(300).collect::<Vec<_>>().into_iter().rev().collect();
-    if tail.is_empty() {
+    let said = tail(said, 300);
+    if said.is_empty() {
       format!("the machine could not be read: exit code {}", asked.code)
     } else {
-      format!("the machine could not be read: {tail}")
+      format!("the machine could not be read: {said}")
     }
   })
 }

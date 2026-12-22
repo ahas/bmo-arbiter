@@ -456,10 +456,23 @@ impl Reader<'_> {
 }
 
 /// Whether a word may stand in a node's occupants file: lowercase letters, digits and hyphens.
-fn occupant_word(name: &str) -> bool {
+pub(crate) fn occupant_word(name: &str) -> bool {
   let mut chars = name.chars();
   chars.next().is_some_and(|first| first.is_ascii_lowercase() || first.is_ascii_digit())
     && chars.all(|one| one.is_ascii_lowercase() || one.is_ascii_digit() || one == '-')
+}
+
+/// One line added to the rules log in `folder`. The log is a record: a folder that cannot take it changes
+/// nothing else.
+pub(crate) fn log_rules(folder: &Path, stamp: &str, said: &str) {
+  use std::io::Write;
+  let file = std::fs::OpenOptions::new()
+    .create(true)
+    .append(true)
+    .open(folder.join("card-rules.log"));
+  if let Ok(mut file) = file {
+    let _ = file.write_all(format!("{stamp} {said}\n").as_bytes());
+  }
 }
 
 /// The rules out of the file's text, every value checked; a fault names the file and what is wrong.
@@ -729,6 +742,14 @@ impl Rules {
       units: self.units.iter().filter(|spec| selects(spec.place.as_ref(), node)).cloned().collect(),
       rules: self.rules.iter().filter(|rule| selects(rule.when.on.as_ref(), node)).cloned().collect(),
       tiers: self.tiers.clone(),
+    }
+  }
+
+  /// The memory the node's group keeps back on each card, or the fault where no group chooses the node.
+  pub fn reserve_mib(&self, node: &NodeFacts) -> Result<f64, String> {
+    match self.group_of(node) {
+      Some(group) => Ok(group.reserve_mib.0),
+      None => Err(format!("no declaration gives {} its reserve_mib", node.name)),
     }
   }
 

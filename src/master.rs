@@ -29,14 +29,14 @@ use crate::picture::{
   CardView, DESCRIPTIONS_FOLDER, Link, LinkState, NodeView, SlaveRules, TicketView, Turn, UnitDetail,
   UnitPlace, UnitView, card_from, changes, descriptions_mark, plannable, read_descriptions,
 };
-use crate::placement::{AdapterAnswer, Board, Declaration, Placements, YieldBy, tiers_of, write_whole};
+use crate::placement::{
+  AdapterAnswer, Board, Declaration, Placements, SERVICES_FILE, YieldBy, read_whole, tiers_of, write_whole,
+};
 use crate::plan::{Decision, Request};
 pub use crate::reach::BoxFuture;
-use crate::reach::{NodeShell, RunResult};
-use crate::rules::{NodeFacts, Num, Rules, read_rules, selects};
+use crate::reach::{NodeShell, RunResult, SLAVE, SLAVE_UNITS, tail};
+use crate::rules::{NodeFacts, Num, Rules, log_rules, read_rules, selects};
 
-/// Where the slave answers on each node's loopback.
-pub const SLAVE: &str = "http://127.0.0.1:7439";
 const EVENTS_KEPT: usize = 200;
 
 // How the master's own unloads say, to the slave and through it to whoever reads its units, which ticket
@@ -498,13 +498,8 @@ impl Master {
       Ok(file) => file,
       Err(fault) => return self.world.log(&format!("master: {fault}")),
     };
-    let text = match std::fs::read_to_string(&file) {
-      Ok(text) => text,
-      Err(fault) if fault.kind() == std::io::ErrorKind::NotFound => return,
-      Err(fault) => return self.world.log(&format!("master: {}: {fault}", file.display())),
-    };
-    match serde_json::from_str::<ProcessYields>(&text) {
-      Ok(read) => {
+    match read_whole::<ProcessYields>(&file) {
+      Ok(Some(read)) => {
         self.stopped = read
           .stopped
           .into_iter()
@@ -517,7 +512,8 @@ impl Master {
           })
           .collect();
       }
-      Err(fault) => self.world.log(&format!("master: {PROCESS_YIELDS} does not read: {fault}")),
+      Ok(None) => {}
+      Err(fault) => self.world.log(&format!("master: {fault}")),
     }
   }
 
@@ -552,20 +548,16 @@ impl Master {
       Ok(file) => file,
       Err(fault) => return self.world.log(&format!("master: {fault}")),
     };
-    let text = match std::fs::read_to_string(&file) {
-      Ok(text) => text,
-      Err(fault) if fault.kind() == std::io::ErrorKind::NotFound => return,
-      Err(fault) => return self.world.log(&format!("master: {}: {fault}", file.display())),
-    };
-    match serde_json::from_str::<WorkCards>(&text) {
-      Ok(read) => {
+    match read_whole::<WorkCards>(&file) {
+      Ok(Some(read)) => {
         let kept = read.cards.len().saturating_sub(WORK_CARDS_KEPT);
         for one in read.cards.into_iter().skip(kept) {
           self.work_grants += 1;
           self.work_cards.insert(one.work_key, (one.node_name, self.work_grants));
         }
       }
-      Err(fault) => self.world.log(&format!("master: {WORK_CARDS} does not read: {fault}")),
+      Ok(None) => {}
+      Err(fault) => self.world.log(&format!("master: {fault}")),
     }
   }
 
@@ -643,13 +635,12 @@ impl Master {
     let stamp = chrono::DateTime::from_timestamp_millis((self.world.clock() * 1000.0) as i64)
       .map(|at| at.to_rfc3339_opts(chrono::SecondsFormat::Millis, true))
       .unwrap_or_default();
-    let line = match &self.rules_error {
-      None => format!("{stamp} master read\n"),
-      Some(error) => format!("{stamp} master not read: {error}\n"),
+    let said = match &self.rules_error {
+      None => "master read".to_owned(),
+      Some(error) => format!("master not read: {error}"),
     };
-    // The log is a record; a folder that cannot take it leaves the rules as read.
     if let Some(folder) = self.rules_file.parent() {
-      let _ = append(&folder.join("card-rules.log"), &line);
+      log_rules(folder, &stamp, &said);
     }
   }
 
@@ -730,7 +721,7 @@ impl Master {
       asking.spawn(async move {
         let reached = world.reach(&name).await;
         let asked = match &reached {
-          Ok(reached) => Some(reached.shell.exec(&format!("curl -s {SLAVE}/card")).await),
+          Ok(reached) => Some(reached.shell.exec(SLAVE_UNITS).await),
           Err(_) => None,
         };
         (name, reached, asked)
@@ -852,7 +843,7 @@ impl Master {
   /// were at the read before (docs/placement.md, 「A demand's place in a card's line」); each place says how
   /// long its demand has waited by the master's clock now, so the slave counts its arrival by its own.
   fn read_command(&mut self, node: &str) -> String {
-    let read = format!("curl -s {SLAVE}/card");
+    let read = SLAVE_UNITS.to_owned();
     let places = self.places.get(node).cloned().unwrap_or_default();
     if places.is_empty() && !self.places_handed.remove(node) {
       return read;
@@ -1084,12 +1075,7 @@ impl Master {
 
   /// Each service's nodes as the master's placement keeps them.
   fn placements(&self) -> Result<Placements, String> {
-    let file = self.folder()?.join("services.json");
-    match std::fs::read_to_string(&file) {
-      Ok(text) => serde_json::from_str(&text).map_err(|fault| format!("{}: {fault}", file.display())),
-      Err(fault) if fault.kind() == std::io::ErrorKind::NotFound => Ok(Placements::default()),
-      Err(fault) => Err(format!("{}: {fault}", file.display())),
-    }
+    Ok(read_whole(&self.folder()?.join(SERVICES_FILE))?.unwrap_or_default())
   }
 
   /// The placements, or none after saying once why they cannot be read.
@@ -1248,15 +1234,7 @@ impl Master {
     let Some(card) = view.cards.first() else { return Ok(false) };
     let Some(free) = card.free_mib else { return Ok(false) };
     let service = declaration.service.as_str();
-    let facts = NodeFacts {
-      name: node.to_owned(),
-      role: view.role.clone(),
-      desktop: view.desktop,
-    };
-    let Some(group) = rules.group_of(&facts) else {
-      return Err(format!("no declaration gives {node} its reserve_mib"));
-    };
-    let reserve = group.reserve_mib.0;
+    let reserve = rules.reserve_mib(&view.facts())?;
     let processes = card.processes.as_deref().unwrap_or_default();
     let shown = |name: &str| processes.iter().any(|one| one.service_name.as_deref() == Some(name));
     let own: f64 = processes
@@ -2203,20 +2181,13 @@ impl Master {
           continue;
         }
         let in_use = self.demands_on(service, node) > 0;
-        let facts = NodeFacts {
-          name: node.clone(),
-          role: view.role.clone(),
-          desktop: view.desktop,
+        let reserve = match rules.reserve_mib(&view.facts()) {
+          Ok(reserve) => reserve,
+          Err(fault) => {
+            undeclared.push((service.to_owned(), node.clone(), fault));
+            continue;
+          }
         };
-        let Some(group) = rules.group_of(&facts) else {
-          undeclared.push((
-            service.to_owned(),
-            node.clone(),
-            format!("no declaration gives {node} its reserve_mib"),
-          ));
-          continue;
-        };
-        let reserve = group.reserve_mib.0;
         let room = card.free_mib.map_or(0.0, |free| free.0) - reserve;
         // How it goes down for another occupant that wants the card: a hand-over to one of its own tier that
         // yields by its process as well, a yield to be brought back from to any other. One of its own tier
@@ -2573,13 +2544,8 @@ impl Master {
         let chosen: Vec<&&NodeView> = nodes
           .iter()
           .filter(|node| {
-            let facts = NodeFacts {
-              name: node.name.clone(),
-              role: node.role.clone(),
-              desktop: node.desktop,
-            };
             rules
-              .and_then(|rules| rules.group_of(&facts))
+              .and_then(|rules| rules.group_of(&node.facts()))
               .is_some_and(|first| std::ptr::eq(first, group))
           })
           .collect();
@@ -2878,22 +2844,4 @@ fn awaits(view: Option<&NodeView>, ticket: &str) -> bool {
       unit.state != UnitPlace::Resident && unit.reason.as_deref().and_then(awaited_ticket) == Some(ticket)
     })
   })
-}
-
-fn tail(text: &str, chars: usize) -> &str {
-  let count = text.chars().count();
-  if count <= chars {
-    return text;
-  }
-  let start = text.char_indices().nth(count - chars).map_or(0, |(at, _)| at);
-  &text[start..]
-}
-
-fn append(path: &Path, line: &str) -> std::io::Result<()> {
-  use std::io::Write;
-  std::fs::OpenOptions::new()
-    .create(true)
-    .append(true)
-    .open(path)?
-    .write_all(line.as_bytes())
 }

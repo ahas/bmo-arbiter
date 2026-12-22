@@ -4,25 +4,16 @@
 
 use std::collections::BTreeSet;
 
+use bmo_arbiter_client::card::UnitState;
+
 use crate::rules::{Eviction, NodeFacts, Rules, Selector, UnitKind, matches, selects};
 
 // The most units a card's search weighs at once; a card holds a few.
 const SEARCHED: usize = 16;
 
-/// Where a unit stands: on the card, out in its owner's host memory, out in the dump store, or some of each.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum UnitState {
-  Resident,
-  Ram,
-  Evicted,
-  Mixed,
-}
-
-impl UnitState {
-  /// Whether the unit holds room on its card.
-  pub fn on_card(self) -> bool {
-    matches!(self, UnitState::Resident | UnitState::Mixed)
-  }
+/// Whether a unit in that state holds room on its card.
+fn on_card(state: UnitState) -> bool {
+  matches!(state, UnitState::Resident | UnitState::Mixed)
 }
 
 /// A unit as the master gathers it from its slave.
@@ -138,14 +129,16 @@ impl Rules {
     let mut best: Option<(String, Vec<String>, f64, f64)> = None;
     let mut undeclared: BTreeSet<String> = BTreeSet::new();
     for node in &places {
-      let Some(group) = self.group_of(&node.facts) else {
-        undeclared.insert(format!("no declaration gives {} its reserve_mib", node.facts.name));
-        continue;
+      let reserve = match self.reserve_mib(&node.facts) {
+        Ok(reserve) => reserve,
+        Err(fault) => {
+          undeclared.insert(fault);
+          continue;
+        }
       };
-      let reserve = group.reserve_mib.0;
       let need = vram + reserve - node.free_mib;
       let resident: Vec<&PictureUnit> =
-        node.units.iter().filter(|unit| unit.state.on_card() && unit.evictable).collect();
+        node.units.iter().filter(|unit| on_card(unit.state) && unit.evictable).collect();
       let named = |patterns: &[String]| -> Vec<&PictureUnit> {
         resident
           .iter()
@@ -200,7 +193,7 @@ impl Rules {
       let must_go: Vec<&PictureUnit> = node
         .units
         .iter()
-        .filter(|unit| unit.state.on_card() && apart.iter().any(|pattern| matches(pattern, &unit.name)))
+        .filter(|unit| on_card(unit.state) && apart.iter().any(|pattern| matches(pattern, &unit.name)))
         .collect();
       if must_go.iter().any(|unit| !unit.evictable) {
         continue;
@@ -271,7 +264,7 @@ impl Rules {
           node
             .units
             .iter()
-            .filter(|unit| unit.state.on_card() && !unit.evictable)
+            .filter(|unit| on_card(unit.state) && !unit.evictable)
             .map(|unit| unit.name.clone())
         })
         .collect();
