@@ -242,10 +242,6 @@ fn asking(id: i64) -> Value {
   json!([ticket(id, "voice", false, Some("voice/large"))])
 }
 
-fn master(answer: Value) -> (Master, Arc<Stand>) {
-  master_of(answer, &["a"], None)
-}
-
 fn master_of(
   answer: Value,
   nodes: &[&str],
@@ -339,19 +335,6 @@ fn waiting(id: i64, service: &str, vram_mib: Option<u64>) -> Value {
     one["need"] = json!({ "vramMiB": vram });
   }
   one
-}
-
-/// Whether the master said the code of the service.
-fn said(master: &Master, code: &str, service: &str) -> bool {
-  master
-    .state()
-    .events
-    .iter()
-    .any(|event| event.code == code && event.text.starts_with(service))
-}
-
-fn adapted(stand: &Stand) -> Vec<String> {
-  stand.adapted.lock().unwrap().clone()
 }
 
 /// Rounds of the master, each letting what it brings up apart from them run between.

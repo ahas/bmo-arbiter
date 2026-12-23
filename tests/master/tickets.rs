@@ -3,6 +3,10 @@
 
 use super::*;
 
+fn master(answer: Value) -> (Master, Arc<Stand>) {
+  master_of(answer, &["a"], None)
+}
+
 #[tokio::test]
 async fn a_ticket_held_is_planned_again_once_room_can_be_made() {
   // A claim stands on the only card: the ticket is held.

@@ -3,6 +3,19 @@
 
 use super::*;
 
+/// Whether the master said the code of the service.
+fn said(master: &Master, code: &str, service: &str) -> bool {
+  master
+    .state()
+    .events
+    .iter()
+    .any(|event| event.code == code && event.text.starts_with(service))
+}
+
+fn adapted(stand: &Stand) -> Vec<String> {
+  stand.adapted.lock().unwrap().clone()
+}
+
 /// A master over the nodes given, with the services declared and placed as given, the instances standing
 /// that `running` names, and the demands its rounds grant.
 async fn demanding(
