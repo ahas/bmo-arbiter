@@ -126,7 +126,7 @@ why = "The ear asks for the card a transcription runs on and gives it back."
 # no relation: the tool bmo/gpu is registered with the tool host with a capability list (`room.tools`), which the tool host keeps.
 # no relation: the operator's `place`, `remove`, `install`, `lend` and rules verbs run on the deploying account's own machine, with its settings file and its shell.
 # no relation: the rules file `placements/card-rules.yaml` and the declaration roots are files the deploying account keeps, which the master reads.
-# no relation: the master calls a service's adapter and the services' hooks as processes on the machine, and a strata engine key is strata's.
+# no relation: the master calls a service's adapter and the services' hooks as processes on the machine, and a card engine's key is its own service's.
 # no relation: the services that hand a description of their units in (`PUT /descriptions/<service>`) are not named by the master, which knows no service; each takes the master's token until the deployment gives its unit editor on `arbiter/description:*`.
 
 # --- #4926
