@@ -44,6 +44,8 @@ test = false
 
 [dependencies]
 axum.workspace = true
+# The client the service states its attachment through.
+bmo-app-attach = { path = "../../base/app-sdk/crates/attach" }
 # The road between units of one machine: the socket beside its own port, and the socket beside the
 # node service it calls.
 bmo-app-transport = { workspace = true, features = ["serve"] }

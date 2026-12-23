@@ -4,6 +4,7 @@
 //! them.
 
 pub mod admission;
+pub mod attach;
 pub mod client;
 pub mod demands;
 pub mod hands;

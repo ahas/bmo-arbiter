@@ -136,3 +136,75 @@ subject = "service:research"
 relation = "editor"
 object = "arbiter/demand:*"
 why = "Research asks for the card a run's local model needs, reads the demand it holds and gives it back."
+
+# What the core gives this service today, asked for by itself (bmo-app-sdk's docs/attach.md).
+
+[[relation]]
+subject = "service:arbiter"
+relation = "member"
+object = "web/account-service:root"
+why = "arbiter calls the account service under its own key"
+
+[[relation]]
+subject = "service:arbiter"
+relation = "viewer"
+object = "receiver/person:*"
+why = "The unit reads the account a session holder acts for before it acts for them."
+
+[[relation]]
+subject = "service:arbiter"
+relation = "editor"
+object = "brain/declaration:*"
+why = "The arbiter unit declares and withdraws its own standing set in every agent's brain; a key stands for its own unit's set alone."
+
+# What it asks of the services filling a slot (bmo-app-sdk's docs/slots.md).
+
+[[relation]]
+subject = "service:arbiter"
+relation = "editor"
+object = "agency/machines:list"
+why = "Reads the machines that hold cards."
+
+[[relation]]
+subject = "service:arbiter"
+relation = "editor"
+object = "agency/machines:run"
+why = "Runs commands and moves files on the machine a person works on."
+
+[[relation]]
+subject = "service:arbiter"
+relation = "act_for"
+object = "agency/machines:person"
+why = "A run on a machine is made for the person whose machine it is."
+
+# What it opens to whoever asks for a slot it fills.
+
+[[relation]]
+subject = "agency/cards:demand"
+relation = "viewer"
+object = "arbiter/demand:*"
+why = "Cards are asked for and given back."
+
+[[relation]]
+subject = "agency/cards:demand"
+relation = "editor"
+object = "arbiter/demand:*"
+why = "Cards are asked for and given back."
+
+[[relation]]
+subject = "agency/cards:placement"
+relation = "viewer"
+object = "arbiter/placement:*"
+why = "Where a model is placed is asked and read."
+
+[[relation]]
+subject = "agency/cards:placement"
+relation = "editor"
+object = "arbiter/placement:*"
+why = "Where a model is placed is asked and read."
+
+[[relation]]
+subject = "agency/cards:cluster"
+relation = "viewer"
+object = "arbiter/cluster:*"
+why = "The cards and their use are read."

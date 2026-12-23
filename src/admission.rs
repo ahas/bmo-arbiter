@@ -3,12 +3,15 @@
 //! everyone, or where no token is set and a call presents no credential, it is admitted with no one asked.
 
 use std::collections::HashSet;
+use std::net::{Ipv4Addr, SocketAddr};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use axum::http::{HeaderMap, Method, header};
 use bmo_chain::{Chain, Designed, identity_key, opens_to_anyone, read_designed};
+
+use crate::attach;
 
 /// The namespace of the master's objects and of its key.
 pub const NAMESPACE: &str = "arbiter";
@@ -33,18 +36,25 @@ pub fn designed() -> Result<Vec<Designed>, String> {
 #[derive(Clone)]
 pub struct Account {
   chain: Chain,
+  address: String,
+  token: String,
 }
 
 impl Account {
   pub fn new(address: &str, token: &str) -> Self {
     let chain = Chain::new(address, token, NAMESPACE, ASK_WAIT).with_road(bmo_app_transport::apply);
-    Self { chain }
+    Self {
+      chain,
+      address: address.to_owned(),
+      token: token.to_owned(),
+    }
   }
 
   /// The same account service, each call naming the master under its key of `data_root`, where one stands there.
   pub fn keyed_from(self, data_root: &Path) -> Self {
     Self {
       chain: self.chain.keyed(identity_key(data_root, NAMESPACE).ok()),
+      ..self
     }
   }
 
@@ -65,6 +75,23 @@ impl Account {
       return Err(format!("the account service's token {} is empty", file.trim()));
     }
     Ok(Some(Self::new(address.trim(), token.trim())))
+  }
+
+  /// The attachment of a master answering on `port` of this machine, stated in the background; a failure is said
+  /// once.
+  pub fn attach_in_background(&self, data_root: &Path, port: u16) {
+    let account = self.clone();
+    let key = identity_key(data_root, NAMESPACE);
+    tokio::spawn(async move {
+      let listening = SocketAddr::from((Ipv4Addr::LOCALHOST, port));
+      let stated = match key {
+        Ok(key) => attach::announce(&account.address, &account.token, &key, listening, DECLARE_PAUSE).await,
+        Err(fault) => Err(fault),
+      };
+      if let Err(fault) = stated {
+        eprintln!("bmo-arbiter: the attachment was not stated: {fault}");
+      }
+    });
   }
 
   /// The master's declaration made in the background: its key read from the data root, the relations sent

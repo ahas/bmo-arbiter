@@ -22,7 +22,7 @@ These rules hold every change to this repository.
   nodes through their shells, services through their adapters and declarations. Nothing here imports
   another unit's code beyond that client, reads its files or database, or serves again what it serves.
 - **Dependencies:** crates from the registry pinned in the manifest, and of other repositories only the
-  base libraries `bmo-app-transport`, `bmo-chat`, `bmo-chat-client` and `bmo-ui`, the account service's
+  base libraries `bmo-app-attach`, `bmo-app-transport`, `bmo-chat`, `bmo-chat-client` and `bmo-ui`, the account service's
   client `bmo-chain` and the published client of the unit the arbiter calls, `bmo-node-client`, at the
   version `docs/api.md` names. The testbed's `dependencies` check holds this.
 - **No lookup table standing in for polymorphism,** and no hand-written parser for a general format:

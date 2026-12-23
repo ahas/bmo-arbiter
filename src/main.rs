@@ -177,6 +177,7 @@ async fn stand(roots: Roots, once_only: bool) -> Result<(), String> {
   }
   if let Some(account) = &settings.account {
     account.declare_in_background(roots.data_root.clone());
+    account.attach_in_background(&roots.data_root, settings.port);
   }
   let placer =
     Placer::new(hands, &roots.data_root.join("placements"), Arc::new(Mutex::new(Board::default())));
