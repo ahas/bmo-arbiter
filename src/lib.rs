@@ -6,6 +6,7 @@
 pub mod admission;
 pub mod attach;
 pub mod client;
+pub mod console;
 pub mod demands;
 pub mod hands;
 pub mod install;

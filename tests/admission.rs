@@ -1,9 +1,12 @@
 //! The master's `relations.toml`: it reads, it stays inside the master's own namespace and names only subjects
 //! and relations the account service takes, and every route asks an object a line of it gives.
 
+use crate::integration::common::World;
+
 use axum::http::Method;
 use bmo_arbiter::admission::{designed, need_of};
 use bmo_chain::opens_to_anyone;
+use serde_json::json;
 
 const OBJECT_RELATIONS: [&str; 6] = ["owner", "editor", "viewer", "member", "admin", "act_for"];
 const KIND_RELATIONS: [&str; 4] = ["viewer", "editor", "member", "act_for"];
@@ -125,5 +128,27 @@ fn only_the_health_is_given_to_everyone() {
   for path in ["/cluster", "/usage", "/events", "/placements/1", "/demands", "/descriptions/demo"] {
     let need = need_of(&Method::GET, path);
     assert!(!opens_to_anyone(&lines, need.relation, need.object), "{path} is open to everyone");
+  }
+}
+
+#[tokio::test]
+async fn a_call_made_for_a_screen_reaches_the_cluster_and_the_events_alone() {
+  let world = World::new(json!({}), &[]).with_token("secret").start();
+  let screen = |method: reqwest::Method, path: &str| {
+    reqwest::Client::new()
+      .request(method, format!("http://127.0.0.1:{}{path}", world.port))
+      .bearer_auth("secret")
+      .header("owner-role", "administrator")
+      .send()
+  };
+
+  assert_eq!(screen(reqwest::Method::GET, "/cluster").await.unwrap().status(), 200);
+  assert_eq!(screen(reqwest::Method::GET, "/events").await.unwrap().status(), 200);
+  for (method, path) in [
+    (reqwest::Method::GET, "/usage"),
+    (reqwest::Method::GET, "/demands"),
+    (reqwest::Method::POST, "/placements"),
+  ] {
+    assert_eq!(screen(method, path).await.unwrap().status(), 403, "{path}");
   }
 }

@@ -13,7 +13,7 @@ what = "Builds the master and the hosted tool; the Rust toolchain from https://r
 [[needs]]
 build = true
 program = "bun"
-what = "Runs the TypeScript client's check, and on a machine that builds from source a service's adapter whose command begins with bun and the jake hub's console a hub node is reached through, which an artifact runs on the Bun it carries; the Bun runtime from https://bun.sh."
+what = "Builds the console bundle at every release, runs the TypeScript client's check, and on a machine that builds from source a service's adapter whose command begins with bun and the jake hub's console a hub node is reached through, which an artifact runs on the Bun it carries; the Bun runtime from https://bun.sh."
 
 [[needs]]
 program = "ssh"
@@ -65,13 +65,3 @@ nodes: []
 units: []
 rules: []
 """
-
-[[line]]
-file = "env/web-console.env"
-key = "ARBITER_ADDRESS"
-value = "http://127.0.0.1:{{port.arbiter.master}}"
-
-[[line]]
-file = "env/web-console.env"
-key = "ARBITER_TOKEN"
-value = "{{token.arbiter.master}}"

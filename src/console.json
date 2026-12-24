@@ -1,0 +1,27 @@
+{
+  "name": "arbiter",
+  "title": "arbiter.screen",
+  "icon": "i-material-symbols-memory-outline",
+  "screenPath": "/arbiter",
+  "serviceName": "arbiter",
+  "apiPrefix": "/cluster",
+  "role": "member",
+  "entry": false,
+  "calls": [
+    "node"
+  ],
+  "relays": [
+    {
+      "method": "GET",
+      "path": "/events"
+    }
+  ],
+  "panels": [
+    {
+      "place": "monitor-tab",
+      "name": "cards",
+      "title": "arbiter.tab",
+      "icon": "i-material-symbols-memory-outline"
+    }
+  ]
+}

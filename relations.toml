@@ -16,6 +16,12 @@ relation = "viewer"
 object = "arbiter/cluster:*"
 why = "The console draws the cards board from the cluster and follows its events."
 
+[[relation]]
+subject = "service:web"
+relation = "editor"
+object = "arbiter/console:root"
+why = "The console is the unit whose screens the console face guards; no other unit holds this."
+
 # Agency's processes: the harness plugin's tools place and remove services, ask for cards and read the cluster.
 [[relation]]
 subject = "service:agency"

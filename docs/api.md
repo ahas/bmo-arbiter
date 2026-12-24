@@ -192,6 +192,17 @@ HTTP on `127.0.0.1:<CARD_MASTER_PORT>`, loopback alone. Any other method and pat
   `CARD_NODE_TOKEN` where one is set, and that answer stands; the retry is said once, with neither credential
   in the line.
 
+### The console face
+
+- The master serves a console bundle (bmo-ui's `docs/console-bundles.md`) with one panel, the card board on the
+  console's `monitor-tab`: `GET /console-manifest` and the files under `/console/`, built from `client/` into
+  `client/dist` of its release, to its token or the key of a unit holding `editor` on `arbiter/console:root`.
+  A master with no token serves none.
+- The console relays `/cluster` and `/events` alone. A call carrying `Owner-Role` is a screen's: any other route
+  is `403` `forbidden` to it.
+- The board reads the nodes' labels from the node service's `GET /nodes` through the console.
+- Its attachment states the console section `monitor`.
+
 ### Health
 
 - **`GET /health`** — `200` with `ready`, `reason?` (null when ready, else why not) and `version`. The

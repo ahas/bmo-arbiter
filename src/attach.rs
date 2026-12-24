@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 use std::net::{Ipv4Addr, SocketAddr};
 use std::time::Duration;
 
-use bmo_app_attach::{Account, Fill, Offer};
+use bmo_app_attach::{Account, Fill, Offer, Section, SectionDefault};
 
 /// The attachment, whole.
 pub fn offer() -> Offer {
@@ -16,7 +16,13 @@ pub fn offer() -> Offer {
       slot: "agency/cards".to_owned(),
       settings: Default::default(),
     }],
-    section: None,
+    // The console asks this section of whoever opens the card board.
+    section: Some(Section {
+      id: "monitor".to_owned(),
+      default: SectionDefault::None,
+      writes: false,
+      open: Vec::new(),
+    }),
     removal: None,
     words: BTreeMap::new(),
   }

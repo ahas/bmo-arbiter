@@ -1,4 +1,8 @@
 /target
+node_modules/
+/client/dist/
+/client/.nuxt/
+/client/.output/
 /packages/arbiter-client/node_modules
 __pycache__/
 .placed/

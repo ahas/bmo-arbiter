@@ -137,6 +137,25 @@ pub fn need_of(method: &Method, path: &str) -> Need {
   Need { relation, object }
 }
 
+/// What the console holds to be answered the console face.
+pub const CONSOLE: Need = Need {
+  relation: "editor",
+  object: "arbiter/console:root",
+};
+
+/// The header a console says the signed-in login's role in, on every call it relays for a screen.
+const OWNER_ROLE: &str = "owner-role";
+
+/// Whether a console makes this call for a signed-in login, under its key or the master's token alike.
+pub fn from_screen(headers: &HeaderMap) -> bool {
+  headers.contains_key(OWNER_ROLE)
+}
+
+/// Whether the screen calls this route. The board only reads, so a call from it reaches these reads alone.
+pub fn screen_route(method: &Method, path: &str) -> bool {
+  (method == Method::GET || method == Method::HEAD) && matches!(path, "/cluster" | "/events")
+}
+
 /// Why a call is not admitted.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Denial {
@@ -204,6 +223,15 @@ impl Admission {
       Ok(_) => Err(Denial::Forbidden),
       Err(fault) => Err(Denial::Unchecked(fault)),
     }
+  }
+
+  /// Whether the account service answers that the unit owning `key` holds what `need` asks.
+  pub async fn admit_key(&self, key: &str, need: Need) -> bool {
+    let Some(account) = &self.account else {
+      return false;
+    };
+    let verdict = account.chain.check_caller(key, need.relation, need.object, None).await;
+    verdict.is_ok_and(|verdict| verdict.holds)
   }
 
   // Said once for each relation and caller's program, so a polling caller does not fill the log.

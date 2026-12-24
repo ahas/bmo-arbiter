@@ -22,7 +22,7 @@ personal_data_allowed = ["dev@ahas.io"]
 korean_ledger = "korean-ledger.json"
 # The crates of other repositories the arbiter may build on: the base libraries every unit may, and the
 # account service's client and the published client of the node service it calls (docs/api.md, 「The node service」).
-base_libraries = ["bmo-app-attach", "bmo-app-transport", "bmo-chain", "bmo-chat", "bmo-chat-client", "bmo-ui", "bmo-node-client"]
+base_libraries = ["bmo-app-attach", "bmo-app-transport", "bmo-chain", "bmo-chat", "bmo-chat-client", "bmo-console-face", "bmo-ui", "bmo-node-client"]
 
 # The repository whose root holds the shared versions the manifests and the lock hold to.
 [check.shared_versions]
@@ -45,6 +45,18 @@ binaries = ["bmo-arbiter", "gpu-tool"]
 root = "~/.local/share/bmo-arbiter"
 data_root = "~/.local/share/bmo-arbiter/data"
 units = ["deploy/systemd/*.service"]
+
+# The console bundle the master serves from the release: its locked packages laid and its folder built inside
+# the release.
+[[deploy.step]]
+id = "console-bundle"
+phase = "before-flip"
+command = '''
+set -eu
+cd client
+bun install --frozen-lockfile
+bun run bundle
+'''
 
 # The master's identity key, the one it declares its relations and asks the node service under; a key that stands is
 # left as it is (the testbed's docs/boundary.md, 「`identity`」).
@@ -111,7 +123,7 @@ brain="$HOME/.local/share/bmo-brain/deploy/bin/bmo-brain"
 # node arbiter's package the install uploads, the placed tool and the brain holder, with Bun to run an adapter
 # command or a hub console command that begins with bun.
 [artifact]
-keep = ["card"]
+keep = ["card", "client/dist"]
 # The tool's sources: the release runs the executable bin/ holds.
 drop = ["tools/gpu/src", "tools/gpu/Cargo.toml"]
 runtimes = ["bun"]

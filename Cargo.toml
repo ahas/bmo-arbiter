@@ -43,6 +43,8 @@ path = "src/main.rs"
 test = false
 
 [dependencies]
+# The console face's question of whether a key is the console's is an async trait.
+async-trait = "0.1.92"
 axum.workspace = true
 # The client the service states its attachment through.
 bmo-app-attach = { path = "../../base/app-sdk/crates/attach" }
@@ -50,6 +52,8 @@ bmo-app-attach = { path = "../../base/app-sdk/crates/attach" }
 # node service it calls.
 bmo-app-transport = { workspace = true, features = ["serve"] }
 bmo-arbiter-client = { path = "crates/client" }
+# The console face: the manifest, the bundle's files and their guard, by bmo-ui's console plugin contract.
+bmo-console-face = { path = "../../base/chat/console-face" }
 # The account service's client: the relations this master declares and the keys of the units that call it.
 bmo-chain = { path = "../../base/chat/chain" }
 bmo-arbiter-plugin = { path = "crates/plugin" }

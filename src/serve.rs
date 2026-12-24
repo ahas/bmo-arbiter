@@ -8,6 +8,7 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use bmo_console_face::ConsoleFace;
 use axum::Router;
 use axum::body::Bytes;
 use axum::extract::rejection::QueryRejection;
@@ -30,7 +31,7 @@ use tokio::signal::unix::{SignalKind, signal};
 use tokio::sync::{broadcast, mpsc, watch};
 use tokio::task::JoinHandle;
 
-use crate::admission::{Account, Admission, Denial, need_of};
+use crate::admission::{Account, Admission, Denial, from_screen, need_of, screen_route};
 use crate::demands::Demands;
 use crate::master::{BoxFuture, Master, Reached, World};
 use crate::picture::detail_from;
@@ -43,6 +44,8 @@ use crate::usage::usage_of;
 pub struct Settings {
   pub port: u16,
   pub token: Option<String>,
+  /// The folder of the built console bundle; none where the master serves no console face.
+  pub bundle: Option<PathBuf>,
   /// The account service whose keys the master admits and to which it declares its relations; none where
   /// none is named.
   pub account: Option<Account>,
@@ -80,6 +83,7 @@ impl Settings {
     };
     Settings {
       port: master_port(),
+      bundle: None,
       token: master_token(),
       account: None,
       read_every: Duration::from_millis(number("CARD_MASTER_READ_EVERY_MS").unwrap_or(2_000)),
@@ -312,6 +316,9 @@ fn answered<T: Serialize>(status: StatusCode, body: &T) -> Response {
 /// Every route takes the master's token or a key whose unit holds the relation the route asks, except where the
 /// master's own lines give the route to everyone (`relations.toml`).
 async fn authorized(State(app): State<App>, request: Request, next: Next) -> Response {
+  if from_screen(request.headers()) && !screen_route(request.method(), request.uri().path()) {
+    return refused(ErrorCode::Forbidden, "no screen calls this route");
+  }
   let need = need_of(request.method(), request.uri().path());
   match app.admission.admit(request.headers(), need).await {
     Ok(()) => next.run(request).await,
@@ -767,6 +774,18 @@ pub async fn serve(mut master: Master, settings: Settings, placer: Placer) -> st
   Ok(())
 }
 
+// The face stands where the master has its token and the release its bundle; without it the API serves on.
+fn console_face(settings: &Settings, admission: &Admission) -> Option<ConsoleFace> {
+  let (folder, token) = (settings.bundle.as_deref()?, settings.token.as_deref()?);
+  match crate::console::face(folder, token, admission) {
+    Ok(face) => Some(face),
+    Err(why) => {
+      eprintln!("bmo-arbiter: the console face is not served: {why}");
+      None
+    }
+  }
+}
+
 /// The API listening and the rounds going, for as long as nothing stops them; the API's task is left in
 /// `api`, which ends once every call it has in hand is answered after a stop.
 async fn stand(
@@ -815,6 +834,10 @@ async fn stand(
     .method_not_allowed_fallback(no_route)
     .layer(middleware::from_fn_with_state(app.clone(), authorized))
     .with_state(app.clone());
+  let router = match console_face(settings, &app.admission) {
+    Some(face) => router.merge(face.router()),
+    None => router,
+  };
   let listener = tokio::net::TcpListener::bind(("127.0.0.1", settings.port)).await?;
   println!("bmo-arbiter: answering on 127.0.0.1:{}", listener.local_addr()?.port());
   let mut stopped = stopping;
