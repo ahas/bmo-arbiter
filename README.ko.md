@@ -24,6 +24,7 @@ MCP 서버 `bmo-arbiter mcp`를 통해 카드에서 차례를 얻습니다. 슈�
 | `src/` | 마스터의 패키지: 라이브러리와 `bmo-arbiter` 바이너리 |
 | `crates/` | 중재자가 공개하는 크레이트: 모든 본문과 모든 라우트의 호출을 담은 `client/`, 그리고 MCP 서버, `bmo-arbiter` 스킬, OpenAPI 문서 생성기를 담은 `plugin/` |
 | `packages/` | `docs/openapi.json`에서 생성되는 TypeScript 클라이언트 `arbiter-client/` |
+| `client/` | 마스터가 내주는 콘솔 번들: 카드 현황판 |
 | `card/` | 노드 중재자: Python 패키지, 고정된 `pyproject.toml`, 노드 설정과 사용자 유닛. 있는 그대로 모든 노드에 업로드됨 |
 | `tests/` | 저장소 검사와 모든 테스트: 마스터의 테스트는 Cargo 테스트로, 노드 중재자의 Python 테스트는 `tests/card/` 아래에 |
 | `tools/` | 중재자 자체의 호스팅 도구: 슈퍼바이저가 모든 카드를 읽는 `gpu/`. 배포 시 배치되고 등록됨 |

@@ -21,6 +21,7 @@
 | `src/` | 主控的包：库以及 `bmo-arbiter` 二进制 |
 | `crates/` | 仲裁器发布的 crate：`client/`，包含所有请求体以及每个路由的调用；`plugin/`，包含 MCP 服务器、`bmo-arbiter` 技能和 OpenAPI 文档生成器 |
 | `packages/` | 由 `docs/openapi.json` 生成的 TypeScript 客户端 `arbiter-client/` |
+| `client/` | 主控提供的控制台包：显卡看板 |
 | `card/` | 节点仲裁器：其 Python 包、锁定版本的 `pyproject.toml`、节点配置脚本和用户单元，原样上传到每个节点 |
 | `tests/` | 仓库检查和所有测试：主控的测试为 Cargo 测试，节点仲裁器的 Python 测试位于 `tests/card/` 下 |
 | `tools/` | 仲裁器自己的托管工具：`gpu/`，供监督者读取每张显卡，由部署放置并注册 |

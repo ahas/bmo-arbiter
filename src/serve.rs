@@ -8,7 +8,6 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use bmo_console_face::ConsoleFace;
 use axum::Router;
 use axum::body::Bytes;
 use axum::extract::rejection::QueryRejection;
@@ -24,6 +23,7 @@ use bmo_arbiter_client::descriptions::Description;
 use bmo_arbiter_client::events::{Event, EventKind, EventPage, EventsQuery, Health};
 use bmo_arbiter_client::placements::{Placement, PlacementAsk, PlacementState};
 use bmo_arbiter_client::{ErrorCode, WireError};
+use bmo_console_face::ConsoleFace;
 use futures_util::Stream;
 use serde::Serialize;
 use serde_json::Value;
@@ -346,9 +346,30 @@ async fn health() -> Response {
   )
 }
 
-async fn cluster(State(app): State<App>) -> Response {
+async fn cluster(State(app): State<App>, headers: HeaderMap) -> Response {
   let cluster = app.cluster.lock().unwrap().clone();
-  answered(StatusCode::OK, &cluster)
+  if !from_screen(&headers) {
+    return answered(StatusCode::OK, &cluster);
+  }
+  let mut picture = serde_json::to_value(&cluster).expect("the cluster serializes");
+  narrow_picture(&mut picture);
+  answered(StatusCode::OK, &picture)
+}
+
+/// The picture as a screen is answered it: what the board draws, without the demands, the placement under way
+/// or where each service's instances are reached.
+fn narrow_picture(picture: &mut Value) {
+  if let Some(picture) = picture.as_object_mut() {
+    picture.remove("placement");
+    picture.remove("demands");
+  }
+  for service in picture["services"].as_array_mut().into_iter().flatten() {
+    if let Some(service) = service.as_object_mut() {
+      for field in ["instances", "yieldBy", "cards", "cardsInUse", "unsettled"] {
+        service.remove(field);
+      }
+    }
+  }
 }
 
 /// What every card was doing at the master's last reading (docs/api.md, 「Usage」): the owner's read of the
@@ -608,9 +629,18 @@ async fn events(
     Ok(Query(query)) => query,
     Err(why) => return refused(ErrorCode::BadRequest, format!("the query does not read: {why}")),
   };
+  let screen = from_screen(&headers);
+  // A screen follows the picture alone.
   let kinds = match kinds_of(&query) {
+    Ok(_) if screen => vec![EventKind::ClusterChanged],
     Ok(kinds) => kinds,
     Err(why) => return refused(ErrorCode::BadRequest, why),
+  };
+  let shown = move |mut event: Event| {
+    if screen {
+      narrow_picture(&mut event.data);
+    }
+    event
   };
   let resumed = headers
     .get("last-event-id")
@@ -636,7 +666,7 @@ async fn events(
     let matching: Vec<Event> = events.kept.iter().filter(|event| wanted(event)).cloned().collect();
     let more = matching.len() > limit;
     let page = EventPage {
-      items: matching.into_iter().take(limit).collect(),
+      items: matching.into_iter().take(limit).map(shown).collect(),
       more,
     };
     return answered(StatusCode::OK, &page);
@@ -648,7 +678,7 @@ async fn events(
   };
   let live = events.live.subscribe();
   drop(events);
-  Sse::new(stream(backlog, live, kinds, app.stopping.clone()))
+  Sse::new(stream(backlog, live, kinds, app.stopping.clone(), shown))
     .keep_alive(KeepAlive::new().interval(Duration::from_secs(15)))
     .into_response()
 }
@@ -660,11 +690,12 @@ fn stream(
   live: broadcast::Receiver<Event>,
   kinds: Vec<EventKind>,
   stopping: Stopping,
+  shown: impl Fn(Event) -> Event + Copy + Send + 'static,
 ) -> impl Stream<Item = Result<SseEvent, Infallible>> {
   let sent = backlog.back().map(|event| event.id);
   futures_util::stream::unfold(
     (backlog, live, kinds, sent, stopping),
-    |(mut backlog, mut live, kinds, mut sent, mut stopping)| async move {
+    move |(mut backlog, mut live, kinds, mut sent, mut stopping)| async move {
       let event = loop {
         if stopping.is_set() {
           return None;
@@ -689,7 +720,7 @@ fn stream(
       let frame = SseEvent::default()
         .id(event.id.to_string())
         .event(event.kind.name())
-        .data(serde_json::to_string(&event).expect("an event serializes"));
+        .data(serde_json::to_string(&shown(event.clone())).expect("an event serializes"));
       Some((Ok(frame), (backlog, live, kinds, sent, stopping)))
     },
   )

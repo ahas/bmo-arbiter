@@ -24,6 +24,7 @@ hosted tool `bmo/gpu`, which calls the master's usage route from the tool host.
 | `src/` | The master's package: the library and the `bmo-arbiter` binary |
 | `crates/` | The crates the arbiter publishes: `client/`, every body and a call for every route, and `plugin/`, the MCP server, the `bmo-arbiter` skill and the OpenAPI document's generator |
 | `packages/` | The TypeScript client, `arbiter-client/`, generated from `docs/openapi.json` |
+| `client/` | The console bundle the master serves: the card board |
 | `card/` | The node arbiter: its Python package, pinned `pyproject.toml`, node setup and user unit, uploaded to every node as it stands |
 | `tests/` | The repository checks and every test: the master's as Cargo tests, the node arbiter's Python tests under `tests/card/` |
 | `tools/` | The arbiter's own hosted tools: `gpu/`, the supervisor's read of every card, placed and registered by a deployment |
