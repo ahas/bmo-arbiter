@@ -8,7 +8,7 @@ import type { ConsoleBundleModule } from "bmo-ui/shared/console-manifest";
 // monitor screen.
 const bundle: ConsoleBundleModule = {
   routes: [],
-  panels: { cards: CardsArbiter }
+  panels: { services: CardsArbiter }
 };
 
 export default bundle;

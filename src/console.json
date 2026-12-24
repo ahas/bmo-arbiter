@@ -19,7 +19,7 @@
   "panels": [
     {
       "place": "monitor-tab",
-      "name": "cards",
+      "name": "services",
       "title": "arbiter.tab",
       "icon": "i-material-symbols-memory-outline"
     }
