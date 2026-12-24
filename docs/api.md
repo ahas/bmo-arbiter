@@ -199,7 +199,8 @@ HTTP on `127.0.0.1:<CARD_MASTER_PORT>`, loopback alone. Any other method and pat
   `client/dist` of its release, to its token or the key of a unit holding `editor` on `arbiter/console:root`.
   A master with no token serves none.
 - The console relays `/cluster` and `/events` alone. A call carrying `Owner-Role` is a screen's: any other route
-  is `403` `forbidden` to it.
+  is `403` `forbidden` to it. A screen is answered the picture without its demands, its placement under way and
+  each service's instances and ceiling, and follows `cluster.changed` alone.
 - The board reads the nodes' labels from the node service's `GET /nodes` through the console.
 - Its attachment states the console section `monitor`.
 

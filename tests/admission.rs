@@ -147,6 +147,18 @@ async fn a_call_made_for_a_screen_reaches_the_cluster_and_the_events_alone() {
   let picture: serde_json::Value =
     screen(reqwest::Method::GET, "/cluster").await.unwrap().json().await.unwrap();
   assert!(picture.get("demands").is_none() && picture.get("placement").is_none(), "{picture}");
+  let past = reqwest::Client::new()
+    .get(format!("http://127.0.0.1:{}/events", world.port))
+    .bearer_auth("secret")
+    .header("owner-role", "administrator")
+    .header("accept", "application/json");
+  let page: serde_json::Value = past.send().await.unwrap().json().await.unwrap();
+  let events = page["items"].as_array().unwrap();
+  assert!(!events.is_empty(), "{page}");
+  for event in events {
+    assert_eq!(event["kind"], "cluster.changed", "{event}");
+    assert!(event["data"].get("demands").is_none(), "{event}");
+  }
   for (method, path) in [
     (reqwest::Method::GET, "/usage"),
     (reqwest::Method::GET, "/demands"),
