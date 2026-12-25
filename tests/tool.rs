@@ -81,7 +81,7 @@ async fn keyed() -> (Account, crate::integration::common::World) {
   let account = Account::stand(&[("key-agency", "agency")]).await;
   let world = World::new(json!({ "a": "model" }), &[("a", slave(json!({})))])
     .with_token("secret")
-    .with_account(&account.address, "key-arbiter")
+    .with_account(&account, "key-arbiter")
     .start();
   account.declaration().await;
   (account, world)
@@ -123,7 +123,7 @@ async fn the_tool_asks_once_more_under_the_token_where_the_key_is_refused() {
 async fn a_refused_key_stays_refused_where_there_is_no_token_to_ask_under() {
   let account = Account::stand(&[("key-agency", "agency")]).await;
   let world = World::new(json!({ "a": "model" }), &[("a", slave(json!({})))])
-    .with_account(&account.address, "key-arbiter")
+    .with_account(&account, "key-arbiter")
     .start();
   account.declaration().await;
 

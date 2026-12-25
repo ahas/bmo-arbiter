@@ -48,8 +48,8 @@ async-trait = "0.1.92"
 axum.workspace = true
 # The client the service states its attachment through.
 bmo-app-attach = { path = "../../base/app-sdk/crates/attach" }
-# The road between units of one machine: the socket beside its own port, and the socket beside the
-# node service it calls.
+# The road between units of one machine: the socket beside its own port, and the socket beside whatever
+# fills a slot it calls.
 bmo-app-transport = { workspace = true, features = ["serve"] }
 bmo-arbiter-client = { path = "crates/client" }
 # The console face: the manifest, the bundle's files and their guard, by bmo-ui's console plugin contract.
@@ -57,9 +57,6 @@ bmo-console-face = { path = "../../base/chat/console-face" }
 # The account service's client: the relations this master declares and the keys of the units that call it.
 bmo-chain = { path = "../../base/chat/chain" }
 bmo-arbiter-plugin = { path = "crates/plugin" }
-# The node service's published client, at the version this repository is built against (docs/api.md,
-# 「The node service」).
-bmo-node-client = { path = "../node/crates/client" }
 chrono = { version = "0.4.41", default-features = false, features = ["std", "clock"] }
 clap = { version = "4.5.40", features = ["derive", "env", "string"] }
 futures-util.workspace = true

@@ -279,7 +279,7 @@ async fn the_masters_tools_ask_under_agencys_key_and_once_more_under_the_token_w
   let account = Account::stand(&[("key-agency", "agency")]).await;
   let world = World::new(json!({ "a": "model" }), &[("a", slave(json!({})))])
     .with_token("secret")
-    .with_account(&account.address, "key-arbiter")
+    .with_account(&account, "key-arbiter")
     .start();
   account.declaration().await;
 

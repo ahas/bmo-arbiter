@@ -196,6 +196,18 @@ impl Master {
       demands.book.lock().unwrap().placed = placements.services;
     }
     self.demands = Some(demands);
+    self.tell_machines();
+  }
+
+  /// Whether there are machines at all said to the book, and every held call woken to read it.
+  pub(super) fn tell_machines(&self) {
+    let Some(demands) = &self.demands else { return };
+    {
+      let mut book = demands.book.lock().unwrap();
+      book.no_machines = self.no_machines;
+      book.version += 1;
+    }
+    demands.tell();
   }
 
   /// Where the service stands on the node now: on every node it is placed on for a service with no

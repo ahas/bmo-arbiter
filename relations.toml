@@ -53,77 +53,8 @@ relation = "editor"
 object = "arbiter/placement:*"
 why = "The harness plugin asks the master to place a service on a node or take it off."
 
-# The units that speak or paint on a card ask the master for it, and the voice's install step asks it to place
-# the voice.
-[[relation]]
-subject = "service:voice"
-relation = "viewer"
-object = "arbiter/demand:*"
-why = "The voice reads the demands it holds for its syntheses."
-
-[[relation]]
-subject = "service:voice"
-relation = "editor"
-object = "arbiter/demand:*"
-why = "The voice asks for the card every synthesis is spoken on and gives it back."
-
-[[relation]]
-subject = "service:voice"
-relation = "viewer"
-object = "arbiter/placement:*"
-why = "The voice's install step reads its placement's lines until the placing is done."
-
-[[relation]]
-subject = "service:voice"
-relation = "editor"
-object = "arbiter/placement:*"
-why = "The voice's install step asks the master to place the voice on a node."
-
-[[relation]]
-subject = "service:voice"
-relation = "viewer"
-object = "arbiter/cluster:*"
-why = "The voice's install step reads the cluster to see that the voice stands on that node."
-
-[[relation]]
-subject = "service:paint"
-relation = "viewer"
-object = "arbiter/demand:*"
-why = "Paint reads the demands it holds for its generations."
-
-[[relation]]
-subject = "service:paint"
-relation = "editor"
-object = "arbiter/demand:*"
-why = "Paint asks for the card a generation runs on and gives it back."
-
-[[relation]]
-subject = "service:song"
-relation = "viewer"
-object = "arbiter/demand:*"
-why = "The song service reads the demands it holds for its generations."
-
-[[relation]]
-subject = "service:song"
-relation = "editor"
-object = "arbiter/demand:*"
-why = "The song service asks for the card a generation runs on and gives it back."
-
-[[relation]]
-subject = "service:ear"
-relation = "viewer"
-object = "arbiter/demand:*"
-why = "The ear reads the demands it holds for its transcriptions."
-
-[[relation]]
-subject = "service:ear"
-relation = "editor"
-object = "arbiter/demand:*"
-why = "The ear asks for the card a transcription runs on and gives it back."
-
 # No relation: the calls of the master that are not between two principals of the account service, or whose relation
 # the callee's own declaration holds.
-# no relation: the master's calls to the node service (the node list, a node's connection, a node's role) are granted by the node service's own declaration, `service:arbiter` on its objects.
 # no relation: the master runs a command on a hub node as the agent the node row names and on an ssh node as the row's user; that is the node's own login, no call to a unit.
 # no relation: the master drives each node arbiter through the node's shell on its loopback, and every process of a node asks the node arbiter there; the node arbiter's routes are the node's loopback alone.
 # no relation: a borrowing engine's head holds a card with the lend key set by hand in the node's lend file, a key of the node arbiter and no call to an account.
@@ -134,14 +65,6 @@ why = "The ear asks for the card a transcription runs on and gives it back."
 # no relation: the rules file `placements/card-rules.yaml` and the declaration roots are files the deploying account keeps, which the master reads.
 # no relation: the master calls a service's adapter and the services' hooks as processes on the machine, and a card engine's key is its own service's.
 # no relation: the services that hand a description of their units in (`PUT /descriptions/<service>`) are not named by the master, which knows no service; each takes the master's token until the deployment gives its unit editor on `arbiter/description:*`.
-
-# --- #4926
-
-[[relation]]
-subject = "service:research"
-relation = "editor"
-object = "arbiter/demand:*"
-why = "Research asks for the card a run's local model needs, reads the demand it holds and gives it back."
 
 # What the core gives this service today, asked for by itself (bmo-app-sdk's docs/attach.md).
 

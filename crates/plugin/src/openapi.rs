@@ -9,7 +9,7 @@ use std::collections::BTreeMap;
 use bmo_arbiter_client::card::{
   Card, CardPlaces, CardUnit, CardUnitChanges, CardUnitPage, Ticket, TicketAsk, TicketChanges, TicketQuery,
 };
-use bmo_arbiter_client::cluster::Cluster;
+use bmo_arbiter_client::cluster::{Cluster, MachineList};
 use bmo_arbiter_client::demands::{Demand, DemandAsk, DemandPage, DemandQuery};
 use bmo_arbiter_client::descriptions::Description;
 use bmo_arbiter_client::events::{EventKind, EventPage, EventsQuery, Health};
@@ -467,6 +467,15 @@ fn routes(generator: &mut SchemaGenerator) -> Vec<Route> {
     .never_fails(),
     Route::new(
       "get",
+      "/machines",
+      Master,
+      "getMachineList",
+      "The service that lists the machines, whose labels a screen reads through its console.",
+      read::<MachineList>(generator),
+    )
+    .never_fails(),
+    Route::new(
+      "get",
       "/usage",
       Master,
       "getUsage",
@@ -528,7 +537,7 @@ fn routes(generator: &mut SchemaGenerator) -> Vec<Route> {
     .at::<i64>(generator, "demandId", DEMAND)
     .query::<DemandQuery>(generator)
     .never_fails()
-    .refuses(&[NotFound]),
+    .refuses(&[NoPlace, NotFound]),
     Route::new(
       "delete",
       "/demands/{demandId}",

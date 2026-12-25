@@ -1,22 +1,24 @@
-//! How the master reaches a node by its registered name (docs/api.md, 「The node service」, 「Node
-//! shells」). What a node is reached by belongs to the node service, so its target is asked through the node
-//! service's client at every run; a hub node is driven through the console script by its agent's name, an ssh
-//! node by the batch login its target lays out, and either runs a command in bash.
+//! How the master reaches a node by its registered name (docs/api.md, 「The machines」, 「Node shells」). What a
+//! node is reached by belongs to whoever fills `agency/machines`, so its target is asked there at every run; a hub
+//! node is driven through the console script by its agent's name, an ssh node by the batch login its target lays
+//! out, and either runs a command in bash.
 
 use std::future::Future;
 use std::path::{Path, PathBuf};
 use std::pin::Pin;
 use std::process::Stdio;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
+use bmo_app_attach::{Attachment, Slots};
 use bmo_chain::identity_key;
-use bmo_node_client::nodes::{LoginShell, NodeChanges, NodeKind, NodesQuery, Target};
-use bmo_node_client::{CallError, NodeClient};
+use reqwest::{Method, Url};
+use serde::Deserialize;
+use serde::de::DeserializeOwned;
+use serde_json::{Value, json};
 use tokio::process::Command;
 
-use crate::admission::{ACCOUNT_URL, NAMESPACE};
+use crate::admission::{Account, NAMESPACE};
 
 /// Where the master's slave answers on each node's loopback.
 pub(crate) const SLAVE: &str = "http://127.0.0.1:7439";
@@ -224,7 +226,53 @@ pub fn hub_console() -> Result<String, String> {
   }
 }
 
-/// A node's connection as the node service gives it: never a credential, only where one is kept, with the
+/// A node's connection type: logged into over SSH, or an agent reached through its hub.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum NodeKind {
+  Ssh,
+  Hub,
+}
+
+/// The language an ssh node's login answers a command in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum LoginShell {
+  Posix,
+  Powershell,
+}
+
+/// How to reach a node, as `GET /nodes/{name}/target` answers it, in the fields the master reads.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Target {
+  pub node_name: String,
+  pub kind: NodeKind,
+  pub role: Option<String>,
+  pub host: Option<String>,
+  pub port: Option<u16>,
+  pub user: Option<String>,
+  pub key_path: Option<String>,
+  pub shell: Option<LoginShell>,
+  #[serde(default)]
+  pub ssh_options: Vec<String>,
+  #[serde(default)]
+  pub ssh_args: Vec<String>,
+  pub agent_name: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct NodePage {
+  items: Vec<Listed>,
+  more: bool,
+}
+
+#[derive(Deserialize)]
+struct Listed {
+  name: String,
+}
+
+/// A node's connection as the machine list gives it: never a credential, only where one is kept, with the
 /// node's role — the services its row reserves it for, or none.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Connection {
@@ -239,7 +287,7 @@ pub enum Way {
     port: u16,
     user: String,
     key_path: Option<String>,
-    /// The batch login laid out for `ssh` ahead of the command, as the node service gives it.
+    /// The batch login laid out for `ssh` ahead of the command, as the target gives it.
     ssh_args: Vec<String>,
     /// The batch login's OpenSSH options, each given after `-o`.
     ssh_options: Vec<String>,
@@ -257,7 +305,7 @@ fn word(value: Option<&String>) -> Option<String> {
 /// The connection out of a node's target, or why the target does not make one.
 pub fn connection_of(target: &Target) -> Result<Connection, String> {
   let name = &target.node_name;
-  let lacks = |field: &str| format!("the node service's target for {name} gives no {field}");
+  let lacks = |field: &str| format!("the target of {name} gives no {field}");
   let way = match target.kind {
     NodeKind::Hub => Way::Hub {
       agent: word(target.agent_name.as_ref()).ok_or_else(|| lacks("agentName"))?,
@@ -278,22 +326,20 @@ pub fn connection_of(target: &Target) -> Result<Connection, String> {
   })
 }
 
-/// The settings naming the node service's base address and its token.
-pub const NODE_URL: &str = "CARD_NODE_URL";
-pub const NODE_TOKEN: &str = "CARD_NODE_TOKEN";
+/// The slot the list of machines is read from.
+pub const MACHINES: &str = "agency/machines";
 
-// The TCP keep-alive probes a call of the node service is watched by, which tell a node service gone without
-// closing; no call is cut short by a limit.
-const NODE_KEEP_ALIVE: Duration = Duration::from_secs(15);
+// The TCP keep-alive probes a call of the slot is watched by, which tell a service gone without closing; no call
+// is cut short by a limit.
+const KEEP_ALIVE: Duration = Duration::from_secs(15);
 
-/// The node service, reached through its published client (docs/api.md, 「The node service」). Where the master
-/// asks under its own key and holds the node service's old token, a call the service refuses 401 or 403 is made
-/// once more under that token, and its answer stands.
+/// The machines, asked of whoever fills `agency/machines` under the master's own key (bmo-app-sdk's
+/// `docs/slots.md`).
 #[derive(Clone)]
 pub struct NodeRegistry {
-  client: NodeClient,
-  old: Option<NodeClient>,
-  retried: Arc<AtomicBool>,
+  // None where no account service is named: nothing then fills the slot.
+  slots: Option<Arc<Slots>>,
+  data_root: PathBuf,
 }
 
 impl std::fmt::Debug for NodeRegistry {
@@ -303,109 +349,104 @@ impl std::fmt::Debug for NodeRegistry {
 }
 
 impl NodeRegistry {
-  /// The node service `CARD_NODE_URL` names, or why there is none. It is asked with the master's own key, read
-  /// from `data_root`, where an account service is named, and once more with `CARD_NODE_TOKEN` where it refuses
-  /// the key; where none is named, with `CARD_NODE_TOKEN` alone.
+  /// The machines as the account service of the environment names who fills the slot, or why that account
+  /// service or the master's key is not read.
   pub fn from_env(data_root: &Path) -> Result<Self, String> {
-    let url = std::env::var(NODE_URL).unwrap_or_default();
-    if url.trim().is_empty() {
-      return Err(format!("{NODE_URL} names no node service"));
-    }
-    let token = std::env::var(NODE_TOKEN).unwrap_or_default();
-    if std::env::var(ACCOUNT_URL).unwrap_or_default().trim().is_empty() {
-      return Self::at(url.trim(), &token);
-    }
-    Self::under_key(url.trim(), &identity_key(data_root, NAMESPACE)?, Some(&token))
+    let slots = Account::from_env()?.map(|account| account.slots(data_root)).transpose()?;
+    Ok(Self::on(slots, data_root))
   }
 
-  /// The node service at `url`, asked with `token`, on the road the base transport gives it
-  /// (bmo-app-sdk's `docs/transport.md`): its socket where one answers beside its port on this
-  /// machine, the address itself for a node service elsewhere.
-  pub fn at(url: &str, token: &str) -> Result<Self, String> {
-    Self::under_key(url, token, None)
+  /// The machines of whoever `slots` says fills the slot, each call under the master's key in `data_root`.
+  pub fn on(slots: Option<Slots>, data_root: &Path) -> Self {
+    Self {
+      slots: slots.map(Arc::new),
+      data_root: data_root.to_owned(),
+    }
   }
 
-  /// The node service at `url`, asked with `key`, and once more with `old_token` where it refuses the key 401 or
-  /// 403 and one is given; an empty token is none.
-  pub fn under_key(url: &str, key: &str, old_token: Option<&str>) -> Result<Self, String> {
-    let http = bmo_app_transport::apply(reqwest::Client::builder().tcp_keepalive(NODE_KEEP_ALIVE), url)
+  // The first filler by name, none where nothing fills the slot; an error is a list never read.
+  async fn filler(&self) -> Result<Option<Attachment>, String> {
+    let Some(slots) = &self.slots else { return Ok(None) };
+    slots.first(MACHINES).await.map_err(|why| format!("who fills {MACHINES} could not be read: {why}"))
+  }
+
+  /// The name of the service that lists the machines, as a console calls it; none where none is known to.
+  pub async fn service(&self) -> Option<String> {
+    self.filler().await.ok().flatten().map(|one| one.service)
+  }
+
+  /// Whether nothing fills the slot; a list never read says nothing either way.
+  pub async fn vacant(&self) -> bool {
+    matches!(self.filler().await, Ok(None))
+  }
+
+  async fn call<T: DeserializeOwned>(
+    &self,
+    method: Method,
+    path: &[&str],
+    after: Option<&str>,
+    body: Option<&Value>,
+  ) -> Result<T, String> {
+    let address = self.filler().await?.ok_or_else(|| format!("nothing fills {MACHINES}"))?.address;
+    let unreached = |why: &dyn std::fmt::Display| format!("{MACHINES} did not answer: {why}");
+    let key = identity_key(&self.data_root, NAMESPACE)?;
+    let http = bmo_app_transport::apply(reqwest::Client::builder().tcp_keepalive(KEEP_ALIVE), &address)
       .build()
-      .map_err(|fault| format!("no HTTP client could be made: {fault}"))?;
-    let client =
-      NodeClient::with_http(url, key, http.clone()).map_err(|why| format!("{NODE_URL}: {why}"))?;
-    let old = old_token
-      .filter(|token| !token.is_empty())
-      .map(|token| NodeClient::with_http(url, token, http).map_err(|why| format!("{NODE_URL}: {why}")))
-      .transpose()?;
-    Ok(Self {
-      client,
-      old,
-      retried: Arc::default(),
-    })
-  }
-
-  /// One call of the node service, made under the key and, where the service refuses it and an old token is held,
-  /// made once more under that token. The retry is said once, with neither credential in the line.
-  async fn asked<T, Call, Fut>(&self, call: Call) -> Result<T, CallError>
-  where
-    Call: Fn(NodeClient) -> Fut,
-    Fut: Future<Output = Result<T, CallError>>,
-  {
-    let first = call(self.client.clone()).await;
-    let refused = matches!(
-      &first,
-      Err(
-        CallError::Answered {
-          status: 401 | 403,
-          ..
-        } | CallError::Unreadable {
-          status: 401 | 403,
-          ..
-        }
-      )
-    );
-    match (&self.old, refused) {
-      (Some(old), true) => {
-        if !self.retried.swap(true, Ordering::Relaxed) {
-          eprintln!(
-            "arbiter: the node service refused the master's key and was asked again under the old token"
-          );
-        }
-        call(old.clone()).await
-      }
-      _ => first,
+      .map_err(|why| unreached(&why))?;
+    let mut url = Url::parse(&address).map_err(|why| unreached(&why))?;
+    url
+      .path_segments_mut()
+      .map_err(|()| unreached(&"its address is no base of a path"))?
+      .pop_if_empty()
+      .extend(path);
+    if let Some(after) = after {
+      url.query_pairs_mut().append_pair("after", after);
     }
+    let mut request = http.request(method, url).bearer_auth(key);
+    if let Some(body) = body {
+      request = request.json(body);
+    }
+    let answer = request.send().await.map_err(|why| unreached(&why))?;
+    let status = answer.status();
+    let text = answer.text().await.map_err(|why| unreached(&why))?;
+    if !status.is_success() {
+      let said = serde_json::from_str::<Value>(&text)
+        .ok()
+        .and_then(|said| said["error"].as_str().map(str::to_owned))
+        .unwrap_or(text);
+      return Err(format!("{MACHINES} answered {}: {said}", status.as_u16()));
+    }
+    serde_json::from_str(&text).map_err(|why| unreached(&why))
   }
 
-  /// Every node the node service holds, by name, in its list's order; none where it cannot be read.
+  /// Every node the list holds, by name, in its order; none where nothing fills the slot or the list cannot be
+  /// read.
   pub async fn listed_nodes(&self) -> Vec<String> {
     let mut names = Vec::new();
-    let mut query = NodesQuery::default();
+    let mut after: Option<String> = None;
     loop {
-      let asking = &query;
-      let Ok(page) = self.asked(|client| async move { client.nodes(asking).await }).await else {
+      let Ok(page) = self.call::<NodePage>(Method::GET, &["nodes"], after.as_deref(), None).await else {
         return names;
       };
       let last = page.items.last().map(|node| node.name.clone());
       names.extend(page.items.into_iter().map(|node| node.name));
       match last {
-        Some(last) if page.more => query.after = Some(last),
+        Some(last) if page.more => after = Some(last),
         _ => return names,
       }
     }
   }
 
-  /// The node's connection as the node service has it now, whatever shell it logs into, or why it could not
-  /// be had.
+  /// The node's connection as the list has it now, whatever shell it logs into, or why it could not be had.
   pub async fn listed_connection(&self, name: &str) -> Result<Connection, String> {
     let target = self
-      .asked(|client| async move { client.target(name).await })
+      .call::<Target>(Method::GET, &["nodes", name, "target"], None, None)
       .await
-      .map_err(|fault| format!("the node service gave no connection for {name}: {fault}"))?;
+      .map_err(|fault| format!("no connection was had for {name}: {fault}"))?;
     connection_of(&target)
   }
 
-  /// The node's connection as the node service has it now, or why it could not be had or takes no bash.
+  /// The node's connection as the list has it now, or why it could not be had or takes no bash.
   pub async fn read_connection(&self, name: &str) -> Result<Connection, String> {
     let connection = self.listed_connection(name).await?;
     if matches!(
@@ -420,18 +461,13 @@ impl NodeRegistry {
     Ok(connection)
   }
 
-  /// The node's role written in the node service: the services joined by `+`, or none.
+  /// The node's role written on the list: the services joined by `+`, or none.
   pub async fn set_role(&self, node: &str, role: Option<&str>) -> Result<(), String> {
-    let changes = NodeChanges {
-      role: Some(role.map(str::to_owned)),
-      ..NodeChanges::default()
-    };
-    let changes = &changes;
     self
-      .asked(|client| async move { client.change_node(node, changes).await })
+      .call::<Value>(Method::PATCH, &["nodes", node], None, Some(&json!({ "role": role })))
       .await
       .map(|_| ())
-      .map_err(|fault| format!("the node service did not take {node}'s role: {fault}"))
+      .map_err(|fault| format!("{node}'s role was not taken: {fault}"))
   }
 }
 

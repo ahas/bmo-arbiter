@@ -114,8 +114,6 @@ data root and reads the deployment's own settings from `~/.config/bmo-arbiter/en
 | `BMO_CODE_ROOT` | the arbiter's own tree: the `card/` package the install uploads, and the git checkout whose commit the version it carries names | `BMO_DEPLOY_DIR` where it names an arbiter tree, else the deploy link beside the binary where it stands in a release, else the tree the binary stands in; where the binary's place cannot be read, the command ends naming `--code-root` |
 | `BMO_DEPLOY_DIR` | the deploy link of the arbiter's own release, read afresh each time. The same shell variable names the release of whatever unit started the shell, so a value under which no `card/` package stands is another unit's tree and is passed by, the rules after it standing | none |
 | `CARD_DECLARATIONS` | the declaration roots, separated by `:` (「Declarations」) | no root, so no service is declared |
-| `CARD_NODE_URL` | the base address of the node service (「The node service」) | none; every verb that reaches a node ends with an error naming the setting |
-| `CARD_NODE_TOKEN` | the node service's bearer token, sent where no account service is named; where one is, the master's own key is sent first and this token only to a node service that refuses the key | empty |
 | `CARD_MASTER_TOKEN` | the bearer token every route of the master takes but the health; the command's `place` and `remove` send it, and the MCP server sends it where agency's key does not stand or is refused | none: the master answers a call with no credential on its loopback |
 | `CARD_ACCOUNT_URL` | the account service's address, which the master declares its relations to and asks whom a key belongs to (「Who may call」) | none: the master declares nothing and takes no key |
 | `CARD_ACCOUNT_TOKEN_FILE` | the file holding the account service's bearer token, required where `CARD_ACCOUNT_URL` is set | none |
@@ -124,7 +122,7 @@ data root and reads the deployment's own settings from `~/.config/bmo-arbiter/en
 | `BMO_HUB_CONSOLE` | the console script that reaches a node of the hub kind (「Node shells」) | none; such a node is not reached, and the error names the setting |
 | `CARD_MASTER_PORT` | the loopback port of the master's API; `0` has the system choose, named in the line the master prints as it starts listening | `7440` |
 | `CARD_MASTER_READ_EVERY_MS` | how often every slave is read | `2000` |
-| `CARD_MASTER_DISCOVER_EVERY_MS` | how often the node service is read | `60000` |
+| `CARD_MASTER_DISCOVER_EVERY_MS` | how often the machine list is read | `60000` |
 | `CARD_MASTER_DRAIN_MS` | how long a stop waits for the calls in hand before it cuts them (「A stop」) | `5000` |
 | `CARD_INSTALL_POLL_MS` | how often the install looks at the node setup and at the arbiter's health, both alike; a check sets it to run an install quickly | the setup every 5 s, the health every second |
 | `HOME` | the home a key path written `~/…` and the defaults above stand under | `/` |
@@ -187,10 +185,6 @@ HTTP on `127.0.0.1:<CARD_MASTER_PORT>`, loopback alone. Any other method and pat
   `/cluster`, `/usage` and `/events`, `arbiter/placement:*`, `arbiter/demand:*` and `arbiter/description:*`
   for their routes, and `arbiter/health:root` for `/health`, which the master's own lines give to
   everyone, so the health route answers with no credential.
-- **The master asks the node service with its own key** where an account service is named, else with
-  `CARD_NODE_TOKEN`. A call the node service refuses 401 or 403 under the key is made once more under
-  `CARD_NODE_TOKEN` where one is set, and that answer stands; the retry is said once, with neither credential
-  in the line.
 
 ### The console face
 
@@ -198,16 +192,17 @@ HTTP on `127.0.0.1:<CARD_MASTER_PORT>`, loopback alone. Any other method and pat
   console's `monitor-tab`: `GET /console-manifest` and the files under `/console/`, built from `client/` into
   `client/dist` of its release, to its token or the key of a unit holding `editor` on `arbiter/console:root`.
   A master with no token serves none.
-- The console relays `/cluster` and `/events` alone. A call carrying `Owner-Role` is a screen's: any other route
+- The console relays `/cluster`, `/events` and `/machines` alone. A call carrying `Owner-Role` is a screen's: any other route
   is `403` `forbidden` to it. A screen is answered the picture without its demands, its placement under way and
   each service's instances and ceiling, and follows `cluster.changed` alone.
-- The board reads the nodes' labels from the node service's `GET /nodes` through the console.
+- `GET /machines` answers `service`, the name a console calls whoever fills `agency/machines` by, null where
+  nothing does. The board reads the nodes' labels from that service's `GET /nodes` through the console.
 - Its attachment states the console section `monitor`.
 
 ### Health
 
 - **`GET /health`** — `200` with `ready`, `reason?` (null when ready, else why not) and `version`. The
-  master is ready once it serves, which is after its first reading of the node service.
+  master is ready once it serves, which is after its first reading of the machine list.
 
 ### Events
 
@@ -240,7 +235,7 @@ HTTP on `127.0.0.1:<CARD_MASTER_PORT>`, loopback alone. Any other method and pat
   | --- | --- |
   | `master` | `version`, `startedAt`, `rulesFile`, `rulesLoadedAt?`, `rulesError?`, `readEveryMs` |
   | `groups` | each `name`, `pool`, `nodeNames`, `totalMiB`, `freeMiB`; a node is in the first group that selects it and no other |
-  | `nodes` | each `name`, `role?` (the node service's as last read), `desktop`, `link` (`state` `connected` or `lost`, `sinceAt?`, `readAt?`, `lastReadMs?`, `error?`: why the last read gave no card, the shell's error or the slave's answer), `version?` (its slave's), `rules?` (`loadedAt?`, `error?`), `occupants`, `cards` |
+  | `nodes` | each `name`, `role?` (the machine list's as last read), `desktop`, `link` (`state` `connected` or `lost`, `sinceAt?`, `readAt?`, `lastReadMs?`, `error?`: why the last read gave no card, the shell's error or the slave's answer), `version?` (its slave's), `rules?` (`loadedAt?`, `error?`), `occupants`, `cards` |
   | `nodes[].cards` | each `index`, `name?`, `totalMiB?`, `usedMiB?`, `freeMiB?`, `utilizationPercent?` (the card's use as the driver reports it, 0 to 100, null where it gives no rate), `units`, `turn?` (`serviceName`, `ticketId`, `waitedMs`, `inUse?`), `queue`, `claim?` (`claimantName`, `claimedAt?`), `ram` (`dumpsMiB`, `availableMiB?`, `maxMiB?`, `floorMiB?`, `dump?`), `stage` (`waiting`, `waitingMs`), `store?` (`path`, `bytes`, `extents?`, `slotsUsed`, `bytesUsed`, `error?`), `processes?` |
   | `…units` | each `name` (`<service>/<part>@<node>`), `serviceName`, `part`, `vramMiB`, `state` (`resident`, `ram`, `evicted`, `mixed`), `ramMiB`, `sinceAt?`, `evictable`, `reason?`, `loadMs?`, `unloadMs?`, `kind?` (`resident`, `on-demand`, `fill`), `detail?` (「Unit descriptions」) |
   | `…queue` | each `ticketId`, `serviceName`, `position?`, `waitedMs`, `waitMs?`, `unitName?`, `vramMiB?` |
@@ -638,12 +633,11 @@ The node arbiter reads the occupants and rules files again within a second of a 
 
 ## What the arbiter calls
 
-### The node service
+### The machines
 
-The master learns from the node service (bmo-node) which nodes there are, how each is
-reached and which services each is reserved for, and writes a node's role there. It calls the node service
-only through that service's published Rust client, `bmo-node-client`, at `CARD_NODE_URL` with
-`CARD_NODE_TOKEN`:
+The master learns from whoever fills `agency/machines` (bmo-app-sdk's `docs/slots.md`) which nodes there are,
+how each is reached and which services each is reserved for, and writes a node's role there. It asks under its
+own key, the address read off the account service's list of attachments before each call:
 
 | What | Route |
 | --- | --- |
@@ -651,15 +645,18 @@ only through that service's published Rust client, `bmo-node-client`, at `CARD_N
 | how one node is reached, and its role | `GET /nodes/{nodeName}/target` |
 | a node's role written: the services joined by `+`, or none | `PATCH /nodes/{nodeName}` with `role` |
 
-A refusal or a failure of the node service is said with its status, code and sentence. Each call waits
-for its answer, a refused or broken connection, or TCP keep-alive probes finding the node service gone;
-no limit of the master's cuts it short. A node whose target's shell is PowerShell is not reached for a
-command.
+- **Where nothing fills the slot,** or no account service is named, the master holds no node and calls
+  nothing. A demand is refused `422` `no-place` at once, and one already waiting is given back and answered the
+  same. The list is read again with every reading of the nodes, so a service plugged in later is found.
+- **A refusal or a failure of the service that fills it** is said with its status and sentence, and a list of
+  attachments never read says nothing of the slot. Each call waits for its answer, a refused or broken
+  connection, or TCP keep-alive probes finding the service gone; no limit of the master's cuts it short. A node
+  whose target's shell is PowerShell is not reached for a command.
 
 ### Node shells
 
 - **`ssh` nodes:** a command runs as `ssh <sshArgs…> bash -c '<command>'`, the target's `sshArgs` laid
-  out as the node service gives them, and a file is carried by `scp -q` with each of the target's
+  out as the list gives them, and a file is carried by `scp -q` with each of the target's
   `sshOptions` after `-o`, `-i <keyPath>` where the target names a key (its leading `~/` the master's own
   home), `-P <port>` and `<user>@<host>:<path>`; a failed carry is tried once more.
 - **`hub` nodes,** reached through their hub's console: a command runs as `<BMO_BUN> <BMO_HUB_CONSOLE>
@@ -758,7 +755,7 @@ carried.
   | `request-done` | a placement ended done |
   | `request-failed` | a placement stopped; the text carries the step and why |
   | `request-undone` | a placement a stopped master left unfinished was undone at its start |
-  | `placement-unsettled` | a service's adapter and the node service disagree on its nodes at the first start |
+  | `placement-unsettled` | a service's adapter and the machine list disagree on its nodes at the first start |
   | `placement-drift` | what stands differs from the master's state; named and not followed |
   | `service-not-uninstalled` | narrowing a single-node service, its old node's uninstall failed |
 

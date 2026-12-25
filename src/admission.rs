@@ -9,6 +9,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use axum::http::{HeaderMap, Method, header};
+use bmo_app_attach::Slots;
 use bmo_chain::{Chain, Designed, identity_key, opens_to_anyone, read_designed};
 
 use crate::attach;
@@ -75,6 +76,12 @@ impl Account {
       return Err(format!("the account service's token {} is empty", file.trim()));
     }
     Ok(Some(Self::new(address.trim(), token.trim())))
+  }
+
+  /// The reads of who fills a slot, under the master's key of `data_root`.
+  pub fn slots(&self, data_root: &Path) -> Result<Slots, String> {
+    let key = identity_key(data_root, NAMESPACE)?;
+    Ok(Slots::new(bmo_app_attach::Account::new(&self.address, &self.token, &key)))
   }
 
   /// The attachment of a master answering on `port` of this machine, stated in the background; a failure is said
@@ -153,7 +160,7 @@ pub fn from_screen(headers: &HeaderMap) -> bool {
 
 /// Whether the screen calls this route. The board only reads, so a call from it reaches these reads alone.
 pub fn screen_route(method: &Method, path: &str) -> bool {
-  (method == Method::GET || method == Method::HEAD) && matches!(path, "/cluster" | "/events")
+  (method == Method::GET || method == Method::HEAD) && matches!(path, "/cluster" | "/events" | "/machines")
 }
 
 /// Why a call is not admitted.

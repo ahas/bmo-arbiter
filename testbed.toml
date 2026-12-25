@@ -21,8 +21,8 @@ personal_data_allowed = ["dev@ahas.io"]
 # No code file holds Korean, so the ledger allows none anywhere.
 korean_ledger = "korean-ledger.json"
 # The crates of other repositories the arbiter may build on: the base libraries every unit may, and the
-# account service's client and the published client of the node service it calls (docs/api.md, 「The node service」).
-base_libraries = ["bmo-app-attach", "bmo-app-transport", "bmo-chain", "bmo-chat", "bmo-chat-client", "bmo-console-face", "bmo-ui", "bmo-node-client"]
+# account service's client.
+base_libraries = ["bmo-app-attach", "bmo-app-transport", "bmo-chain", "bmo-chat", "bmo-chat-client", "bmo-console-face", "bmo-ui"]
 
 # The repository whose root holds the shared versions the manifests and the lock hold to.
 [check.shared_versions]
@@ -58,7 +58,7 @@ bun install --frozen-lockfile
 bun run bundle
 '''
 
-# The master's identity key, the one it declares its relations and asks the node service under; a key that stands is
+# The master's identity key, the one it declares its relations and asks who fills a slot under; a key that stands is
 # left as it is (the testbed's docs/boundary.md, 「`identity`」).
 [[deploy.step]]
 id = "identity"
@@ -83,6 +83,18 @@ set -eu
 rm -rf tools/gpu/.placed
 mkdir -p tools/gpu/.placed
 cp bin/gpu-tool tools/gpu/tool.toml tools/gpu/*.json tools/gpu/manual.md tools/gpu/.placed/
+'''
+
+# The settings an earlier install wrote that this release reads no more, taken out of the unit's environment
+# file once the master answers; the release before it read them.
+[[deploy.step]]
+id = "retired-settings"
+phase = "after-health"
+command = '''
+set -eu
+settings="$HOME/.config/bmo-arbiter/env"
+[ -f "$settings" ] || exit 0
+sed -i --follow-symlinks -e '/^CARD_NODE_URL=/d' -e '/^CARD_NODE_TOKEN=/d' "$settings"
 '''
 
 # The tool is registered with the tool host once the master is up, as this service's own, so a supervisor

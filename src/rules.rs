@@ -702,7 +702,7 @@ pub struct NodeFacts {
   pub desktop: bool,
 }
 
-/// The services a node's role names: one, or several joined by `+` (docs/api.md, 「The node service」).
+/// The services a node's role names: one, or several joined by `+` (docs/api.md, 「The machines」).
 pub fn role_services(role: Option<&str>) -> Vec<&str> {
   role.map(|one| one.split('+').collect()).unwrap_or_default()
 }

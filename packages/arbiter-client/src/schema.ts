@@ -176,6 +176,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/machines": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The service that lists the machines, whose labels a screen reads through its console. */
+        get: operations["getMachineList"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/placements": {
         parameters: {
             query?: never;
@@ -719,6 +736,11 @@ export interface components {
          * @enum {string}
          */
         LinkState: "connected" | "lost";
+        /** @description Who lists the machines. */
+        MachineList: {
+            /** @description The name a console calls the service by, or null where none fills the slot. */
+            service: string | null;
+        };
         /** @description The master: its version, its start, the rules it reads and how often it reads the nodes. */
         MasterInfo: {
             /** Format: int64 */
@@ -1482,6 +1504,7 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+            422: components["responses"]["NoPlace"];
             503: components["responses"]["NotReady"];
         };
     };
@@ -1615,6 +1638,29 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Health"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            503: components["responses"]["NotReady"];
+        };
+    };
+    getMachineList: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The service that lists the machines, whose labels a screen reads through its console. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MachineList"];
                 };
             };
             401: components["responses"]["Unauthorized"];

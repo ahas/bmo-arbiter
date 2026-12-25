@@ -1,6 +1,6 @@
 //! The card master (docs/placement.md, 「Master and slaves」). Every round it reads
 //! the slaves of the nodes its rules' groups choose, through each node's shell; now and then it reads the
-//! node service again and asks every node whether a slave answers there. A ticket in a slave's queue that
+//! machine list again and asks every node whether a slave answers there. A ticket in a slave's queue that
 //! names a unit is placed by the rules: what makes room is unloaded on that node, and what was unloaded
 //! to come back is loaded back once that ticket is gone, as the slaves say it. It holds no lock and no
 //! card.
@@ -58,7 +58,7 @@ impl Shell for NodeShell {
   }
 }
 
-/// A node reached: its role in the node service and its shell.
+/// A node reached: its role on the machine list and its shell.
 #[derive(Clone)]
 pub struct Reached {
   pub role: Option<String>,
@@ -69,6 +69,10 @@ pub struct Reached {
 pub trait World: Send + Sync {
   /// Every registered node's name.
   fn list_nodes(&self) -> BoxFuture<'_, Vec<String>>;
+  /// Whether nothing lists machines at all, so that no card can be had.
+  fn no_machines(&self) -> BoxFuture<'_, bool> {
+    Box::pin(async { false })
+  }
   /// A node's role and shell, or why it cannot be reached.
   fn reach<'a>(&'a self, name: &'a str) -> BoxFuture<'a, Result<Reached, String>>;
   /// Seconds since the epoch.
@@ -164,6 +168,7 @@ pub struct Master {
   nodes: HashMap<String, NodeView>,
   reached: HashMap<String, Reached>,
   known: Vec<String>,
+  no_machines: bool,
   answering: HashSet<String>,
   rules: Option<Rules>,
   // The services' declarations as last read, whose tiers stand beside the rules' and whose adapters a
@@ -275,6 +280,7 @@ impl Master {
       nodes: HashMap::new(),
       reached: HashMap::new(),
       known: Vec::new(),
+      no_machines: false,
       answering: HashSet::new(),
       rules: None,
       declared: Vec::new(),
@@ -459,6 +465,11 @@ impl Master {
       Err(fault) => self.world.log(&format!("master: the declarations were not read: {fault}")),
     }
     self.known = self.world.list_nodes().await;
+    let no_machines = self.world.no_machines().await;
+    if no_machines != self.no_machines {
+      self.no_machines = no_machines;
+      self.tell_machines();
+    }
     let mut asking = JoinSet::new();
     for name in self.known.clone() {
       let world = self.world.clone();

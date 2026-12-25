@@ -284,3 +284,10 @@ pub struct Cluster {
   /// The picture's last notes, newest first.
   pub events: Vec<Note>,
 }
+
+/// Who lists the machines.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct MachineList {
+  /// The name a console calls the service by, or null where none fills the slot.
+  pub service: Option<String>,
+}

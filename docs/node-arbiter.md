@@ -608,7 +608,7 @@ no service's own install runs it.
 - **Nothing about a node is written into this repository.** The install reads, at every run:
   - from the node's machine: whether it runs under WSL, and its card's name and size, asked of the
     driver; a machine whose driver answers for no card is refused;
-  - from the node service: how the node is reached, and the service its row reserves it for;
+  - from the machine list: how the node is reached, and the service its row reserves it for;
   - from the node itself: the account's home, which the lock stands in.
   - It reads no placement rules: the size of the dump store the node's group fixes is handed to it as
     `--store-gib` by the master, which runs this install as its own step of every placement and writes

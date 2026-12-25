@@ -17,7 +17,7 @@ use axum::middleware::{self, Next};
 use axum::response::sse::{Event as SseEvent, KeepAlive, Sse};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post, put};
-use bmo_arbiter_client::cluster::Cluster;
+use bmo_arbiter_client::cluster::{Cluster, MachineList};
 use bmo_arbiter_client::demands::{DemandAsk, DemandPage, DemandQuery, DemandState};
 use bmo_arbiter_client::descriptions::Description;
 use bmo_arbiter_client::events::{Event, EventKind, EventPage, EventsQuery, Health};
@@ -32,7 +32,7 @@ use tokio::sync::{broadcast, mpsc, watch};
 use tokio::task::JoinHandle;
 
 use crate::admission::{Account, Admission, Denial, from_screen, need_of, screen_route};
-use crate::demands::Demands;
+use crate::demands::{Demands, NO_MACHINES};
 use crate::master::{BoxFuture, Master, Reached, World};
 use crate::picture::detail_from;
 use crate::placement::{AdapterAnswer, Declaration, Hands, Placer, Say, write_whole};
@@ -49,6 +49,8 @@ pub struct Settings {
   /// The account service whose keys the master admits and to which it declares its relations; none where
   /// none is named.
   pub account: Option<Account>,
+  /// The machines' list, none where it cannot be asked.
+  pub machines: Option<NodeRegistry>,
   pub read_every: Duration,
   pub discover_every: Duration,
   /// How long a stop waits for the calls in hand before it cuts them (docs/api.md, 「A stop」).
@@ -86,6 +88,7 @@ impl Settings {
       bundle: None,
       token: master_token(),
       account: None,
+      machines: None,
       read_every: Duration::from_millis(number("CARD_MASTER_READ_EVERY_MS").unwrap_or(2_000)),
       discover_every: Duration::from_millis(number("CARD_MASTER_DISCOVER_EVERY_MS").unwrap_or(60_000)),
       drain: Duration::from_millis(number("CARD_MASTER_DRAIN_MS").unwrap_or(5_000)),
@@ -93,7 +96,7 @@ impl Settings {
   }
 }
 
-/// The nodes as the node service gives them, reached through their own shells, and the version of the
+/// The nodes as the machines' list gives them, reached through their own shells, and the version of the
 /// arbiter's own tree.
 pub struct LiveWorld {
   registry: Result<NodeRegistry, String>,
@@ -116,12 +119,21 @@ impl LiveWorld {
 }
 
 impl World for LiveWorld {
-  /// The node service's nodes; none where no node service is named, which the master's start says.
+  /// The machines' list; none where the account service was not read at start, which the start says.
   fn list_nodes(&self) -> BoxFuture<'_, Vec<String>> {
     Box::pin(async move {
       match &self.registry {
         Ok(registry) => registry.listed_nodes().await,
         Err(_) => Vec::new(),
+      }
+    })
+  }
+
+  fn no_machines(&self) -> BoxFuture<'_, bool> {
+    Box::pin(async move {
+      match &self.registry {
+        Ok(registry) => registry.vacant().await,
+        Err(_) => false,
       }
     })
   }
@@ -272,6 +284,8 @@ struct App {
   /// The master's store of the units' descriptions.
   descriptions: Arc<PathBuf>,
   admission: Admission,
+  /// The machines' list, none where it cannot be asked.
+  machines: Option<NodeRegistry>,
   /// Whether the master is stopping, which answers every held call at once (docs/api.md, 「A stop」).
   stopping: Stopping,
 }
@@ -374,6 +388,14 @@ fn narrow_picture(picture: &mut Value) {
 
 /// What every card was doing at the master's last reading (docs/api.md, 「Usage」): the owner's read of the
 /// cluster, with no process, pid or person's name in it.
+async fn machine_list(State(app): State<App>) -> Response {
+  let service = match &app.machines {
+    Some(machines) => machines.service().await,
+    None => None,
+  };
+  answered(StatusCode::OK, &MachineList { service })
+}
+
 async fn usage(State(app): State<App>) -> Response {
   let usage = {
     let cluster = app.cluster.lock().unwrap();
@@ -492,17 +514,17 @@ async fn demand_answer(
 ) -> Response {
   let deadline = Instant::now() + Duration::from_millis(wait_ms.unwrap_or(0));
   loop {
-    let read = app
-      .demands
-      .book
-      .lock()
-      .unwrap()
-      .held
-      .get(&id)
-      .map(|held| (held.news, held.answer(now_ms())));
+    let (read, no_machines) = {
+      let book = app.demands.book.lock().unwrap();
+      (book.held.get(&id).map(|held| (held.news, held.answer(now_ms()))), book.no_machines)
+    };
     let Some((now, demand)) = read else {
       return refused(ErrorCode::NotFound, format!("the master holds no demand {id}"));
     };
+    if no_machines && demand.state == DemandState::Waiting {
+      app.demands.book.lock().unwrap().give_back(id);
+      return refused(ErrorCode::NoPlace, NO_MACHINES.to_owned());
+    }
     let left = deadline.saturating_duration_since(Instant::now());
     let waits = (watch || demand.state == DemandState::Waiting) && !app.stopping.is_set();
     if now != news || left.is_zero() || !waits {
@@ -848,6 +870,7 @@ async fn stand(
     demands: demands.clone(),
     descriptions,
     admission: Admission::new(settings.token.as_deref(), settings.account.clone(), designed),
+    machines: settings.machines.clone(),
     stopping: stopping.clone(),
   };
   tokio::spawn(place_requests(placer, app.clone(), waiting));
@@ -855,6 +878,7 @@ async fn stand(
     .route("/health", get(health))
     .route("/events", get(events))
     .route("/cluster", get(cluster))
+    .route("/machines", get(machine_list))
     .route("/usage", get(usage))
     .route("/placements", post(create_placement))
     .route("/placements/{placementId}", get(placement))

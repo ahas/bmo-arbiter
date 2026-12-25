@@ -306,7 +306,6 @@ dependencies = [
  "bmo-arbiter-plugin",
  "bmo-chain",
  "bmo-console-face",
- "bmo-node-client",
  "chrono",
  "clap",
  "futures-util",
@@ -375,19 +374,6 @@ dependencies = [
  "percent-encoding",
  "serde_json",
  "sha2",
-]
-
-[[package]]
-name = "bmo-node-client"
-version = "0.0.0"
-dependencies = [
- "bmo-app-transport",
- "futures-util",
- "reqwest",
- "schemars",
- "serde",
- "serde_json",
- "sse-stream",
 ]
 
 [[package]]

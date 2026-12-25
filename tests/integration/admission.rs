@@ -15,7 +15,7 @@ fn world() -> World {
 #[tokio::test]
 async fn the_master_declares_its_relations_under_its_key_as_it_starts() {
   let account = Account::stand(&[]).await;
-  let _world = world().with_account(&account.address, "key-arbiter").start();
+  let _world = world().with_account(&account, "key-arbiter").start();
   let declared = account.declaration().await;
   assert_eq!(declared.key, "key-arbiter");
   assert_eq!(declared.bearer, "Bearer account-token");
@@ -29,8 +29,8 @@ async fn the_master_declares_its_relations_under_its_key_as_it_starts() {
 
 #[tokio::test]
 async fn a_key_is_admitted_by_the_relation_its_unit_declared_and_refused_without_it() {
-  let account = Account::stand(&[("key-web", "web"), ("key-ear", "ear"), ("key-arbiter", "arbiter")]).await;
-  let world = world().with_account(&account.address, "key-arbiter").start();
+  let account = Account::stand(&[("key-web", "web"), ("key-ear", "ear"), ("key-agency", "agency"), ("key-arbiter", "arbiter")]).await;
+  let world = world().with_account(&account, "key-arbiter").start();
   account.declaration().await;
 
   let (status, _) = world.asked(Method::GET, "/cluster", Some("key-web"), None).await;
@@ -47,7 +47,7 @@ async fn a_key_is_admitted_by_the_relation_its_unit_declared_and_refused_without
   let (status, said) = world.asked(Method::POST, "/placements", Some("key-web"), Some(ask)).await;
   assert_eq!((status, said["code"].as_str()), (403, Some("forbidden")), "a viewer writes nothing");
   let (status, said) = world
-    .asked(Method::POST, "/demands", Some("key-ear"), Some(r#"{"serviceName":"absent"}"#))
+    .asked(Method::POST, "/demands", Some("key-agency"), Some(r#"{"serviceName":"absent"}"#))
     .await;
   assert_eq!(
     (status, said["code"].as_str()),
@@ -81,7 +81,7 @@ async fn a_key_is_admitted_by_the_relation_its_unit_declared_and_refused_without
       (json!("key-unknown"), json!("viewer"), json!("arbiter/cluster:all")),
       (json!("key-ear"), json!("viewer"), json!("arbiter/cluster:all")),
       (json!("key-web"), json!("editor"), json!("arbiter/placement:all")),
-      (json!("key-ear"), json!("editor"), json!("arbiter/demand:all")),
+      (json!("key-agency"), json!("editor"), json!("arbiter/demand:all")),
     ]
   );
 }
@@ -89,7 +89,7 @@ async fn a_key_is_admitted_by_the_relation_its_unit_declared_and_refused_without
 #[tokio::test]
 async fn the_masters_own_token_is_taken_without_asking_the_account_service_and_no_credential_is_refused() {
   let account = Account::stand(&[]).await;
-  let world = world().with_token("secret").with_account(&account.address, "key-arbiter").start();
+  let world = world().with_token("secret").with_account(&account, "key-arbiter").start();
   let (status, _) = world.asked(Method::GET, "/cluster", Some("secret"), None).await;
   assert_eq!(status, 200);
   assert_eq!(account.checks(), Vec::<Value>::new());
@@ -99,7 +99,7 @@ async fn the_masters_own_token_is_taken_without_asking_the_account_service_and_n
 
 #[tokio::test]
 async fn no_key_is_let_through_where_the_account_service_does_not_answer() {
-  let world = world().with_token("secret").with_account("http://127.0.0.1:1", "key-arbiter").start();
+  let world = world().with_token("secret").with_account_at("http://127.0.0.1:1", "key-arbiter").start();
   let (status, said) = world.asked(Method::GET, "/cluster", Some("key-web"), None).await;
   assert_eq!((status, said["code"].as_str()), (503, Some("not-ready")));
   let (status, said) = world.asked(Method::GET, "/cluster", None, None).await;

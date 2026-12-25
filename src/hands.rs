@@ -1,5 +1,5 @@
 //! The world a placement acts on (docs/placement.md, 「Placing the services」): the services declared in
-//! the declaration roots, read as each request is taken, the node service, each node's shell, the node
+//! the declaration roots, read as each request is taken, the machine list, each node's shell, the node
 //! arbiter's install, and each service's adapter run as the command it is.
 
 use std::path::{Path, PathBuf};
@@ -18,7 +18,7 @@ use crate::verbs::{carry_rules, log_push, slave_desktop, with_declared};
 const NONE_MARK: &str = "__BMO_NO_OCCUPANTS__";
 
 pub struct LiveHands {
-  /// The node service, or why none is named.
+  /// The machines' list, or why it cannot be asked.
   pub registry: Result<NodeRegistry, String>,
   /// The roots the services' declarations are read from.
   pub declaration_roots: Vec<PathBuf>,

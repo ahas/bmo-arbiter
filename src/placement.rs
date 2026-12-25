@@ -786,7 +786,7 @@ impl Placer {
           placements.unsettled.insert(
             declaration.service.clone(),
             format!(
-              "the adapter places it on {}, and the node service reserves {} for it",
+              "the adapter places it on {}, and the machine list reserves {} for it",
               words(&nodes),
               words(&by_role)
             ),
@@ -833,7 +833,7 @@ impl Placer {
       let role = role_of(&row.name, &placements, &declarations);
       if role != row.role {
         found.push(format!(
-          "{}: the node service's role is {}, the placement gives {}",
+          "{}: the machine list's role is {}, the placement gives {}",
           row.name,
           row.role.as_deref().unwrap_or("none"),
           role.as_deref().unwrap_or("none")
@@ -972,7 +972,7 @@ impl Placer {
       .hands
       .nodes()
       .await
-      .map_err(|why| refuse(format!("the node service was not read: {why}")))
+      .map_err(|why| refuse(format!("the machine list was not read: {why}")))
   }
 
   async fn place(&self, service: &str, node: &str, say: &Say) -> Result<(), Stopped> {
@@ -982,7 +982,7 @@ impl Placer {
     })?;
     let rows = self.rows().await?;
     let Some(row) = rows.iter().find(|row| row.name == node) else {
-      return Err(refuse(format!("the node service holds no {node}")));
+      return Err(refuse(format!("the machine list holds no {node}")));
     };
     let before = self.state().map_err(refuse)?.unwrap_or_default();
     // Services standing alone at one priority share a node as equals, its reservation naming them all.
@@ -1013,7 +1013,7 @@ impl Placer {
       && roles.iter().all(|one| beneath(one));
     if !roles.is_empty() && !roles.contains(&service) && !joins && !reserved_above {
       return Err(refuse(format!(
-        "{node} is reserved for {} in the node service, so {service} cannot stand there",
+        "{node} is reserved for {} on the machine list, so {service} cannot stand there",
         row.role.as_deref().unwrap_or("")
       )));
     }

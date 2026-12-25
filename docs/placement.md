@@ -204,7 +204,7 @@ sequenceDiagram
   once and lets go of the lock for the claimant, the rest yields as it always has, and the master is told
   afterwards by what it next reads. It keeps the units as they are placed when the master is gone.
 - **The master** is `bmo-card-master.service`, which runs the `bmo-arbiter` binary on one host of the
-  system. It reads the rules (「The rules」) and the node service (`docs/api.md`, 「The node service」),
+  system. It reads the rules (「The rules」) and the machine list (`docs/api.md`, 「The machines」),
   reads every slave's state every two seconds through the node's shell, decides which units go and come
   back where, and tells each slave. It holds no lock and no card: losing it loses the plan, never the rules
   a slave keeps.
@@ -245,7 +245,7 @@ sequenceDiagram
     what brings it back, and the master tries no restore of it meanwhile.
   - **It makes an occupant that yields by its process go down and come back** (「Yielding by the
     process」).
-  - **How often it reads:** every two seconds, and the node service once a minute, each placed service's
+  - **How often it reads:** every two seconds, and the machine list once a minute, each placed service's
     adapter's `health` on each of its nodes read with it, for where the service stands now;
     `CARD_MASTER_READ_EVERY_MS` and `CARD_MASTER_DISCOVER_EVERY_MS` set them otherwise. Each read hands
     the slave its card's places first, in the same command, wherever there are any or were at the read
@@ -273,8 +273,8 @@ sequenceDiagram
     where that answer is no card, as an arbiter of another release answers a route it does not serve. Its
     last reading stays in the picture as what was last read; no card of it is chosen for a demand, and no turn
     in that reading counts toward a ceiling (「A service's ceiling」).
-  - **A node's role is the node service's as last read,** lost or connected: a role changed in the node
-    service shows, and chooses the node's group, from the next discovery on.
+  - **A node's role is the machine list's as last read,** lost or connected: a role changed in the machine
+    list shows, and chooses the node's group, from the next discovery on.
 - **The slave hands the card on only once every unit asked for is out.** The master asks for each unit
   apart, saying with every one of a holder's but the last that more of that holder's units follow
   (`keepsTurn`); the standing hold's lock and turn are let go once the last is out. Where a unit stays on
@@ -623,8 +623,7 @@ sequenceDiagram
   own placement apart from it. It keeps:
   - each service's nodes, in asking order, in `placements/services.json` in its data root, which it alone
     writes: `services`, an object from each service to its nodes in order;
-  - each node's role in the node service, written through its published client (`docs/api.md`, 「The node
-    service」);
+  - each node's role in the machine list, written there (`docs/api.md`, 「The machines」);
   - each node's occupants (`docs/node-arbiter.md`, 「The occupants」), derived and written whole;
   - each service's own placement, kept in step through that service's adapter.
 - **The arbiter on a node takes no placement decision.** It keeps the lock, the queue and the claims by the
@@ -659,7 +658,7 @@ sequenceDiagram
     (`docs/node-arbiter.md`, 「Priority and yielding」), or `process`, by its adapter's `stop` and `start`
     (「Yielding by the process」), which needs an `adapter`;
   - `spread` — `one`, standing on a single node and moved whole, or `many`, standing on several;
-  - `alone` — whether a node it stands on is reserved for it in the node service. Services that stand
+  - `alone` — whether a node it stands on is reserved for it in the machine list. Services that stand
     alone at one priority may share a node, which is then reserved for all of them. Beside them a reserved
     node takes only a service that does not stand alone and stands below every one of them in priority,
     and the reservation names it too, last; on the card each stands by its tier;
@@ -697,7 +696,7 @@ sequenceDiagram
   <service> --from <node>` ask through the arbiter's client, printing what the master does as it does it
   and how it ended. The master runs placements one at a time, in the order they were asked.
 - **A `place`, in order:**
-  1. Refuses a node the node service does not hold; a node reserved for other services unless this one
+  1. Refuses a node the machine list does not hold; a node reserved for other services unless this one
      stands alone at their priority, or does not stand alone and stands below every service standing alone
      there; and, for an `alone` service, a node where a service stands that neither stands alone at its
      priority nor stands below it without standing alone. A service placed beside others standing alone at
@@ -755,7 +754,7 @@ sequenceDiagram
     (required), the host memory it needs (`ram_free`, GiB or `all`; required) and how long a ticket of it waits behind
     the demands that stood before it (`waits_behind_s`); `docs/node-arbiter.md`, 「Claimants」, is what each
     means. One without says its tier alone. Every node is pushed all of the claimants.
-  - **`nodes`** — groups of nodes chosen by their row in the node service, never by name: a `select` on
+  - **`nodes`** — groups of nodes chosen by their row in the machine list, never by name: a `select` on
     the row's `role` or its machine (`desktop`), and whether they are one `pool` (cards counted as one);
     each with the memory every card keeps back for the driver and the CUDA context (`reserve_mib`,
     required), where its units go when unloaded (`dump`), the most host memory the dumps may take on one node

@@ -1,10 +1,22 @@
-//! How the master reaches a node (docs/api.md, 「The node service」, 「Node shells」): the connection out of the
-//! node service's target, the node service named by its settings, and an ssh command's quoting.
+//! How the master reaches a node (docs/api.md, 「The machines」, 「Node shells」): the connection out of the
+//! list's target, the list asked of whoever fills its slot, and an ssh command's quoting.
 
 use std::path::Path;
 
-use bmo_arbiter::reach::{Connection, NodeRegistry, NodeShell, Way, connection_of};
-use bmo_node_client::nodes::{LoginShell, NodeKind, Target};
+use std::sync::{Arc, Mutex};
+
+use axum::Router;
+use axum::extract::{Request, State};
+use axum::http::{StatusCode, header};
+use axum::response::{IntoResponse, Response};
+use bmo_app_attach::{Account, Slots};
+use bmo_arbiter::reach::{
+  Connection, LoginShell, NodeKind, NodeRegistry, NodeShell, Target, Way, connection_of,
+};
+use serde_json::json;
+
+use crate::integration::account::{Account as StandAccount, machines_attached};
+use crate::integration::common::World;
 
 fn target(kind: NodeKind) -> Target {
   Target {
@@ -18,9 +30,6 @@ fn target(kind: NodeKind) -> Target {
     shell: None,
     ssh_options: Vec::new(),
     ssh_args: Vec::new(),
-    hub_id: None,
-    hub_address: None,
-    hub_token_file: None,
     agent_name: None,
   }
 }
@@ -29,9 +38,6 @@ fn target(kind: NodeKind) -> Target {
 fn a_connection_is_read_from_the_node_services_target() {
   let hub = Target {
     role: Some("voice".into()),
-    hub_id: Some(1),
-    hub_address: Some("http://[::1]:1".into()),
-    hub_token_file: Some("~/t".into()),
     agent_name: Some("node-a".into()),
     ..target(NodeKind::Hub)
   };
@@ -73,12 +79,6 @@ fn a_connection_is_read_from_the_node_services_target() {
 }
 
 #[test]
-fn the_node_service_is_named_by_its_address() {
-  assert!(NodeRegistry::at("http://127.0.0.1:8790", "token").is_ok());
-  assert!(NodeRegistry::at("no address", "token").unwrap_err().contains("CARD_NODE_URL"));
-}
-
-#[test]
 fn an_ssh_command_runs_in_bash_with_its_quotes_kept_over_the_targets_login() {
   let shell = NodeShell {
     connection: Connection {
@@ -101,142 +101,90 @@ fn an_ssh_command_runs_in_bash_with_its_quotes_kept_over_the_targets_login() {
   assert_eq!(upload, ["scp", "-q", "-o", "BatchMode=yes", "-i", "/k", "-P", "2222", "/l", "u@h:/r"]);
 }
 
-/// A stand-in node service on the loopback: it answers 200 to a bearer it admits and the refusal it is given to any
-/// other, and writes down the bearer of every request.
-mod stand_in {
-  use std::sync::{Arc, Mutex};
-
-  use axum::Router;
-  use axum::extract::{Request, State};
-  use axum::http::{StatusCode, header};
-  use axum::response::{IntoResponse, Response};
-  use serde_json::json;
-
-  #[derive(Clone)]
-  struct Shared {
-    admitted: String,
-    refusal: StatusCode,
-    bearers: Arc<Mutex<Vec<Option<String>>>>,
-  }
-
-  pub struct NodeService {
-    pub address: String,
-    bearers: Arc<Mutex<Vec<Option<String>>>>,
-  }
-
-  impl NodeService {
-    /// The bearers the requests came with, in order.
-    pub fn bearers(&self) -> Vec<String> {
-      self
-        .bearers
-        .lock()
-        .unwrap()
-        .iter()
-        .map(|bearer| bearer.clone().unwrap_or_default())
-        .collect()
-    }
-  }
-
-  async fn answer(State(shared): State<Shared>, request: Request) -> Response {
-    let bearer = request
-      .headers()
-      .get(header::AUTHORIZATION)
-      .and_then(|value| value.to_str().ok())
-      .and_then(|value| value.strip_prefix("Bearer "))
-      .map(str::to_owned);
-    let admitted = bearer.as_deref() == Some(shared.admitted.as_str());
-
-    shared.bearers.lock().unwrap().push(bearer);
-    if !admitted {
-      return (shared.refusal, axum::Json(json!({ "code": "forbidden", "error": "refused" })))
-        .into_response();
-    }
-    if request.method() == axum::http::Method::PATCH {
-      return axum::Json(json!({
-        "name": "node-a", "label": "node-a", "kind": "hub", "hubId": 1, "agentName": "node-a",
-        "address": "node-a @ http://[::1]:1", "credential": "~/none", "ownership": "shared", "account": null,
-        "monitored": true, "role": "voice", "callers": [], "state": "connected", "tone": "good", "detail": null,
-        "checkedAt": null, "connectedAt": null, "up": true, "thisMachine": false
-      }))
-      .into_response();
-    }
-    axum::Json(json!({
-      "nodeName": "node-a", "kind": "hub", "role": null, "host": null, "port": null, "user": null,
-      "keyPath": null, "shell": null, "sshOptions": [], "sshArgs": [], "hubId": 1,
-      "hubAddress": "http://[::1]:1", "hubTokenFile": "~/none", "agentName": "node-a"
-    }))
-    .into_response()
-  }
-
-  /// A node service that takes only `admitted` and answers `refusal` to any other bearer.
-  pub async fn node_service(admitted: &str, refusal: u16) -> NodeService {
-    let bearers = Arc::new(Mutex::new(Vec::new()));
-    let shared = Shared {
-      admitted: admitted.to_owned(),
-      refusal: StatusCode::from_u16(refusal).unwrap(),
-      bearers: bearers.clone(),
-    };
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let address = format!("http://{}", listener.local_addr().unwrap());
-
-    tokio::spawn(async move {
-      axum::serve(listener, Router::new().fallback(answer).with_state(shared)).await.unwrap();
-    });
-    NodeService { address, bearers }
-  }
-}
-
 const KEY: &str = "the-master-key";
-const OLD: &str = "the-old-token";
 
-#[tokio::test]
-async fn a_node_service_on_its_old_release_is_asked_again_under_the_old_token_for_a_read_and_a_write() {
-  for refusal in [401, 403] {
-    let service = stand_in::node_service(OLD, refusal).await;
-    let registry = NodeRegistry::under_key(&service.address, KEY, Some(OLD)).unwrap();
+/// One stand-in answering both the list of attachments, the machine list's address being its own where it is
+/// filled, and the machine list, which refuses every bearer but the master's key.
+#[derive(Clone)]
+struct Stand {
+  address: String,
+  filled: bool,
+  asked: Arc<Mutex<Vec<String>>>,
+}
 
-    registry.listed_connection("node-a").await.unwrap();
-    registry.set_role("node-a", Some("voice")).await.unwrap();
-
-    assert_eq!(
-      service.bearers(),
-      [KEY, OLD, KEY, OLD],
-      "each call: the key once, then the old token once"
-    );
+async fn answer(State(stand): State<Stand>, request: Request) -> Response {
+  let path = request.uri().path().to_owned();
+  if path == "/attachments" {
+    return axum::Json(machines_attached(stand.filled.then_some(stand.address.as_str()))).into_response();
   }
-}
-
-#[tokio::test]
-async fn a_node_service_that_takes_the_key_is_asked_once_and_never_under_the_old_token() {
-  let service = stand_in::node_service(KEY, 403).await;
-  let registry = NodeRegistry::under_key(&service.address, KEY, Some(OLD)).unwrap();
-
-  registry.listed_connection("node-a").await.unwrap();
-
-  assert_eq!(service.bearers(), [KEY]);
-}
-
-#[tokio::test]
-async fn a_node_service_refusing_both_is_asked_twice_at_most_and_the_refusal_is_reported() {
-  let service = stand_in::node_service("another-token", 401).await;
-  let registry = NodeRegistry::under_key(&service.address, KEY, Some(OLD)).unwrap();
-  let why = registry.listed_connection("node-a").await.unwrap_err();
-
-  assert!(why.contains("401"), "{why}");
-  assert_eq!(service.bearers(), [KEY, OLD]);
-  assert!(!why.contains(KEY) && !why.contains(OLD), "{why}");
-  assert!(!format!("{registry:?}").contains(KEY));
-}
-
-#[tokio::test]
-async fn with_no_old_token_the_key_is_asked_once_and_the_refusal_is_reported() {
-  let service = stand_in::node_service(OLD, 403).await;
-
-  for old in [None, Some("")] {
-    let registry = NodeRegistry::under_key(&service.address, KEY, old).unwrap();
-    let why = registry.listed_connection("node-a").await.unwrap_err();
-
-    assert!(why.contains("403"), "{why}");
+  let bearer = request.headers().get(header::AUTHORIZATION).and_then(|value| value.to_str().ok());
+  let admitted = bearer == Some(&format!("Bearer {KEY}"));
+  stand.asked.lock().unwrap().push(format!("{} {path}", request.method()));
+  if !admitted {
+    return (StatusCode::FORBIDDEN, axum::Json(json!({ "error": "refused" }))).into_response();
   }
-  assert_eq!(service.bearers(), [KEY, KEY]);
+  axum::Json(json!({
+    "nodeName": "node-a", "kind": "hub", "role": null, "host": null, "port": null, "user": null,
+    "keyPath": null, "shell": null, "agentName": "node-a"
+  }))
+  .into_response()
+}
+
+// The machine list of a stand-in that fills the slot or not, asked under `key`.
+async fn registry(filled: bool, key: &str) -> (NodeRegistry, Stand, tempfile::TempDir) {
+  let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+  let stand = Stand {
+    address: format!("http://{}", listener.local_addr().unwrap()),
+    filled,
+    asked: Arc::default(),
+  };
+  let router = Router::new().fallback(answer).with_state(stand.clone());
+  tokio::spawn(async move { axum::serve(listener, router).await });
+  let data = tempfile::tempdir().unwrap();
+  std::fs::create_dir_all(data.path().join("env/identity")).unwrap();
+  std::fs::write(data.path().join("env/identity/arbiter.token"), format!("{key}\n")).unwrap();
+  let slots = Slots::new(Account::new(&stand.address, "account-token", key));
+  (NodeRegistry::on(Some(slots), data.path()), stand, data)
+}
+
+#[tokio::test]
+async fn an_empty_slot_is_vacant_and_nothing_is_called() {
+  let (registry, stand, _data) = registry(false, KEY).await;
+
+  assert!(registry.vacant().await);
+  assert!(registry.listed_nodes().await.is_empty());
+  assert!(registry.listed_connection("node-a").await.unwrap_err().contains("agency/machines"));
+  assert!(stand.asked.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn the_list_is_asked_under_the_masters_key_and_its_refusal_is_reported() {
+  let (taken, stand, _data) = registry(true, KEY).await;
+  taken.listed_connection("node-a").await.unwrap();
+  assert!(!taken.vacant().await);
+  assert_eq!(*stand.asked.lock().unwrap(), ["GET /nodes/node-a/target"]);
+
+  let (refused, _stand, _data) = registry(true, "another-key").await;
+  let why = refused.listed_connection("node-a").await.unwrap_err();
+  assert!(why.contains("403") && !why.contains("another-key"), "{why}");
+}
+
+#[tokio::test]
+async fn a_list_never_read_does_not_say_the_slot_is_empty() {
+  let data = tempfile::tempdir().unwrap();
+  let slots = Slots::new(Account::new("http://127.0.0.1:1", "account-token", KEY));
+
+  assert!(!NodeRegistry::on(Some(slots), data.path()).vacant().await);
+}
+
+#[tokio::test]
+async fn with_the_slot_empty_the_master_starts_and_a_demand_is_refused_at_once() {
+  let account = StandAccount::stand(&[]).await;
+  let world = World::new(json!({ "a": "model" }), &[]).with_account_at(&account.address, KEY).start();
+
+  let ask = r#"{"serviceName":"demo","waitMs":60000}"#;
+  let (status, said) = world.asked(reqwest::Method::POST, "/demands", None, Some(ask)).await;
+
+  assert_eq!((status, said["code"].as_str()), (422, Some("no-place")), "{said}");
+  assert!(said["error"].as_str().unwrap().contains("no machine"), "{said}");
 }

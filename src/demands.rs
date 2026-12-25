@@ -159,12 +159,17 @@ pub struct Book {
   last_id: i64,
   /// Each service's nodes as the master last read its placement.
   pub placed: BTreeMap<String, Vec<String>>,
+  /// Nothing lists machines, so no demand is taken and none waits.
+  pub no_machines: bool,
   /// Grows with every change, so the master knows its picture moved.
   pub version: u64,
 }
 
 /// A refusal of a route: its code and its sentence.
 pub type Refused = (ErrorCode, String);
+
+/// What a demand is refused with where nothing lists machines.
+pub const NO_MACHINES: &str = "no machine with a card is there";
 
 impl Book {
   /// A new demand in the line, or why it is refused.
@@ -175,6 +180,9 @@ impl Book {
     }
     if count == 0 {
       return Err((ErrorCode::BadRequest, "count must be one or more".into()));
+    }
+    if self.no_machines {
+      return Err((ErrorCode::NoPlace, NO_MACHINES.into()));
     }
     if self.placed.get(&ask.service_name).is_none_or(Vec::is_empty) {
       return Err((ErrorCode::NoPlace, format!("{} is placed on no node", ask.service_name)));

@@ -3,6 +3,7 @@
 //! them), the arbiter's own tree, and a service's adapter. The master is asked through its own API, as a
 //! reader and a person ask it, and taken down with everything it started.
 
+use crate::integration::account::Account;
 use crate::support::contract::holds_to_contract;
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
@@ -55,6 +56,10 @@ const answer = (body, status = 200) => Response.json(body, { status });
 const server = Bun.serve({ hostname: "127.0.0.1", port: 0, async fetch(request) {
   const parts = new URL(request.url).pathname.split("/").filter(Boolean).map(decodeURIComponent);
   const nodes = read();
+  if (request.method === "GET" && parts[0] === "attachments") {
+    return answer({ attachments: [{ service: "stand-machines", address: `http://127.0.0.1:${server.port}`, name: {},
+      icon: "", fills: [{ slot: "agency/machines" }] }] });
+  }
   if (parts[0] !== "nodes") return answer({ code: "no-route", error: "no route answers this method and path" }, 404);
   if (request.method === "GET" && parts.length === 1) {
     return answer({ items: Object.keys(nodes).map((name) => node(name, nodes)), more: false });
@@ -230,6 +235,9 @@ impl World {
     std::fs::write(root.join("console.ts"), CONSOLE).unwrap();
     std::fs::write(root.join("nodes.json"), nodes.to_string()).unwrap();
     std::fs::write(root.join("commands.log"), "").unwrap();
+    std::fs::create_dir_all(root.join("data/env/identity")).unwrap();
+    std::fs::write(root.join("data/env/identity/arbiter.token"), "key-arbiter\n").unwrap();
+    std::fs::write(root.join("account.token"), "account-token\n").unwrap();
     let log = std::fs::File::create(root.join("nodes.log")).unwrap();
     let nodes = Command::new(bmo_arbiter::reach::bun())
       .arg(root.join("nodes.ts"))
@@ -293,13 +301,15 @@ impl World {
     self
   }
 
-  /// An account service at `address` named, the master's key in the data root as the deploy step makes it, and the
-  /// token the master asks the account service with in a file beside.
-  pub fn with_account(mut self, address: &str, key: &str) -> World {
-    let identity = self.root().join("data/env/identity");
-    std::fs::create_dir_all(&identity).unwrap();
-    std::fs::write(identity.join("arbiter.token"), format!("{key}\n")).unwrap();
-    std::fs::write(self.root().join("account.token"), "account-token\n").unwrap();
+  /// The stand-in account service named instead of the node stand-in, listing its machines.
+  pub fn with_account(self, account: &Account, key: &str) -> World {
+    account.lists_machines_at(&format!("http://127.0.0.1:{}", self.node_port));
+    self.with_account_at(&account.address, key)
+  }
+
+  /// An account service at `address` named, the master asking it under `key`.
+  pub fn with_account_at(mut self, address: &str, key: &str) -> World {
+    std::fs::write(self.root().join("data/env/identity/arbiter.token"), format!("{key}\n")).unwrap();
     self.account = Some(address.to_owned());
     self
   }
@@ -345,8 +355,6 @@ impl World {
       .env("BMO_DATA_DIR", root.join("data"))
       .env("BMO_CODE_ROOT", &tree)
       .env("CARD_DECLARATIONS", &tree)
-      .env("CARD_NODE_URL", format!("http://127.0.0.1:{}", self.node_port))
-      .env("CARD_NODE_TOKEN", "node-token")
       .env("CARD_MASTER_TOKEN", self.token.as_deref().unwrap_or_default())
       .env("BMO_HUB_CONSOLE", root.join("console.ts"))
       .env("CARD_INSTALL_POLL_MS", "10")
@@ -355,12 +363,11 @@ impl World {
       .env("CARD_MASTER_PORT", self.port.to_string())
       .env("CARD_MASTER_READ_EVERY_MS", "50")
       .env("CARD_MASTER_DISCOVER_EVERY_MS", "600000");
-    match &self.account {
-      Some(address) => command
-        .env("CARD_ACCOUNT_URL", address)
-        .env("CARD_ACCOUNT_TOKEN_FILE", root.join("account.token")),
-      None => command.env_remove("CARD_ACCOUNT_URL").env_remove("CARD_ACCOUNT_TOKEN_FILE"),
-    };
+    // With no account service of its own, the node stand-in answers who lists the machines.
+    let account = self.account.clone().unwrap_or_else(|| format!("http://127.0.0.1:{}", self.node_port));
+    command
+      .env("CARD_ACCOUNT_URL", account)
+      .env("CARD_ACCOUNT_TOKEN_FILE", root.join("account.token"));
     match self.drain_ms {
       Some(drain_ms) => command.env("CARD_MASTER_DRAIN_MS", drain_ms.to_string()),
       None => command.env_remove("CARD_MASTER_DRAIN_MS"),

@@ -15,7 +15,7 @@ use crate::rules::{Dump, NodeFacts, Num, RamFree, Rules, log_rules, read_rules, 
 const NODE_RULES_FILE: &str = "rules.json";
 
 /// What the verbs stand on (docs/api.md, 「Settings」): the data root the rules are under, the arbiter's own
-/// tree, the roots the services' declarations are read from, and the node service, or why none is named.
+/// tree, the roots the services' declarations are read from, and the machine list, or why it cannot be asked.
 pub struct Roots {
   pub data_root: PathBuf,
   pub code_root: PathBuf,
@@ -24,7 +24,7 @@ pub struct Roots {
 }
 
 impl Roots {
-  /// The node service, or why the verb that needs it cannot reach the nodes.
+  /// The machine list, or why the verb that needs it cannot reach the nodes.
   pub fn registry(&self) -> Result<&NodeRegistry, String> {
     self.registry.as_ref().map_err(Clone::clone)
   }

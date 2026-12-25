@@ -6,7 +6,7 @@ use std::sync::{Arc, Mutex};
 
 use axum::extract::State;
 use axum::http::HeaderMap;
-use axum::routing::{post, put};
+use axum::routing::{get, post, put};
 use axum::{Json, Router};
 use serde_json::{Value, json};
 use tokio::sync::watch;
@@ -23,6 +23,8 @@ struct Standing {
   keys: HashMap<String, String>,
   declared: watch::Sender<Option<Declaration>>,
   checks: Mutex<Vec<Value>>,
+  // Where the machine list stands, once a world names it.
+  machines: Mutex<Option<String>>,
 }
 
 pub struct Account {
@@ -79,21 +81,49 @@ async fn check(
   Json(json!({ "caller": caller, "holds": holds }))
 }
 
+/// The list of attachments with one service filling `agency/machines` at `address`, or none.
+pub fn machines_attached(address: Option<&str>) -> Value {
+  let filler = address.map(|address| {
+    json!({ "service": "stand-machines", "address": address, "name": {}, "icon": "",
+      "fills": [{ "slot": "agency/machines" }] })
+  });
+  json!({ "attachments": filler.into_iter().collect::<Vec<_>>() })
+}
+
+async fn attachments(State(standing): State<Arc<Standing>>) -> Json<Value> {
+  Json(machines_attached(standing.machines.lock().unwrap().as_deref()))
+}
+
 impl Account {
+  /// Names where the machine list stands.
+  pub fn lists_machines_at(&self, address: &str) {
+    *self.standing.machines.lock().unwrap() = Some(address.to_owned());
+  }
+
   /// The stand-in answering on a free loopback port, knowing each key as the unit it is given with.
   pub async fn stand(keys: &[(&str, &str)]) -> Account {
     let standing = Arc::new(Standing {
       keys: keys.iter().map(|(key, unit)| ((*key).to_owned(), (*unit).to_owned())).collect(),
       declared: watch::channel(None).0,
       checks: Mutex::default(),
+      machines: Mutex::default(),
     });
     let router = Router::new()
       .route("/relations/designed", put(declare))
       .route("/callers/check", post(check))
+      .route("/attachments", get(attachments))
       .with_state(standing.clone());
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    // Served on a thread of its own: a test waits for the master to start without yielding, while the master
+    // reads this list before it answers.
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    listener.set_nonblocking(true).unwrap();
     let address = format!("http://{}", listener.local_addr().unwrap());
-    tokio::spawn(async move { axum::serve(listener, router).await });
+    std::thread::spawn(move || {
+      let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+      runtime.block_on(async move {
+        axum::serve(tokio::net::TcpListener::from_std(listener).unwrap(), router).await
+      })
+    });
     Account { address, standing }
   }
 

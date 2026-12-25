@@ -1573,6 +1573,22 @@
         ],
         "type": "string"
       },
+      "MachineList": {
+        "description": "Who lists the machines.",
+        "properties": {
+          "service": {
+            "description": "The name a console calls the service by, or null where none fills the slot.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "service"
+        ],
+        "type": "object"
+      },
       "MasterInfo": {
         "description": "The master: its version, its start, the rules it reads and how often it reads the nodes.",
         "properties": {
@@ -3164,6 +3180,9 @@
           "404": {
             "$ref": "#/components/responses/NotFound"
           },
+          "422": {
+            "$ref": "#/components/responses/NoPlace"
+          },
           "503": {
             "$ref": "#/components/responses/NotReady"
           }
@@ -3358,6 +3377,36 @@
         "tags": [
           "master",
           "node"
+        ]
+      }
+    },
+    "/machines": {
+      "get": {
+        "operationId": "getMachineList",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MachineList"
+                }
+              }
+            },
+            "description": "The service that lists the machines, whose labels a screen reads through its console."
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "503": {
+            "$ref": "#/components/responses/NotReady"
+          }
+        },
+        "summary": "The service that lists the machines, whose labels a screen reads through its console.",
+        "tags": [
+          "master"
         ]
       }
     },
