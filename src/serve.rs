@@ -153,6 +153,10 @@ impl World for LiveWorld {
     now_seconds()
   }
 
+  fn refresh_declarations(&self) -> BoxFuture<'_, ()> {
+    self.hands.refresh_declarations()
+  }
+
   fn declarations(&self) -> Result<Vec<Declaration>, String> {
     self.hands.declarations()
   }

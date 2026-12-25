@@ -3,6 +3,7 @@
 //! arbiter's install, and each service's adapter run as the command it is.
 
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use crate::install::{
   CARD_CONFIG, InstallOptions, OCCUPANTS_FILE, Timing, home_command, install, parse_home,
@@ -10,8 +11,9 @@ use crate::install::{
 };
 use crate::machine::probe_machine;
 use crate::master::BoxFuture;
-use crate::placement::{AdapterAnswer, Declaration, Hands, NodeRow, Say, declarations};
+use crate::placement::{AdapterAnswer, Declaration, Hands, NodeRow, Say};
 use crate::reach::{NodeRegistry, NodeShell, SLAVE_UNITS, bun, run_streaming, tail};
+use crate::roots::DeclarationRoots;
 use crate::rules::{NodeFacts, read_rules, rules_path};
 use crate::verbs::{carry_rules, log_push, slave_desktop, with_declared};
 
@@ -21,7 +23,7 @@ pub struct LiveHands {
   /// The machines' list, or why it cannot be asked.
   pub registry: Result<NodeRegistry, String>,
   /// The roots the services' declarations are read from.
-  pub declaration_roots: Vec<PathBuf>,
+  pub declaration_roots: Arc<DeclarationRoots>,
   /// The arbiter's own tree, whose `card/` its install carries.
   pub code_root: PathBuf,
   pub data_root: PathBuf,
@@ -52,8 +54,12 @@ pub fn answer_of(stdout: &str, code: i32, stderr: &str) -> AdapterAnswer {
 }
 
 impl Hands for LiveHands {
+  fn refresh_declarations(&self) -> BoxFuture<'_, ()> {
+    Box::pin(self.declaration_roots.refresh())
+  }
+
   fn declarations(&self) -> Result<Vec<Declaration>, String> {
-    declarations(&self.declaration_roots)
+    self.declaration_roots.declarations()
   }
 
   fn nodes(&self) -> BoxFuture<'_, Result<Vec<NodeRow>, String>> {

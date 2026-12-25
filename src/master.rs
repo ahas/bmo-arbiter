@@ -80,6 +80,10 @@ pub trait World: Send + Sync {
   fn log(&self, line: &str);
   /// The release of the arbiter's code the master installs now.
   fn version(&self) -> String;
+  /// Who states card declarations of their own, read again before the declarations are.
+  fn refresh_declarations(&self) -> BoxFuture<'_, ()> {
+    Box::pin(async {})
+  }
   /// The services' declarations as they stand now; none where the world reads none.
   fn declarations(&self) -> Result<Vec<Declaration>, String> {
     Ok(Vec::new())
@@ -455,6 +459,7 @@ impl Master {
 
   /// The node list read again and every node asked whether its slave answers.
   pub async fn discover(&mut self) {
+    self.world.refresh_declarations().await;
     match self.world.declarations() {
       Ok(read) => {
         if read != self.declared {

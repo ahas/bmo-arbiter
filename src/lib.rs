@@ -16,6 +16,7 @@ pub mod picture;
 pub mod placement;
 pub mod plan;
 pub mod reach;
+pub mod roots;
 pub mod rules;
 pub mod serve;
 pub mod usage;

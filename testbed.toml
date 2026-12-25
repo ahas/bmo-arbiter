@@ -97,6 +97,18 @@ settings="$HOME/.config/bmo-arbiter/env"
 sed -i --follow-symlinks -e '/^CARD_NODE_URL=/d' -e '/^CARD_NODE_TOKEN=/d' "$settings"
 '''
 
+# A declaration root a service states for itself is taken out of the unit's environment file, which an earlier
+# install had it named in; the master reads it once either way.
+[[deploy.step]]
+id = "stated-declaration-roots"
+phase = "after-health"
+command = '''
+set -eu
+settings="$HOME/.config/bmo-arbiter/env"
+[ -f "$settings" ] || exit 0
+(set -a; . "$settings"; exec bin/bmo-arbiter retire-declarations --settings "$settings")
+'''
+
 # The tool is registered with the tool host once the master is up, as this service's own, so a supervisor
 # reaches it with `bmo use bmo/gpu`.
 [[deploy.step]]

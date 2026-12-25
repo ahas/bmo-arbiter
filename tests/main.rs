@@ -18,6 +18,7 @@ mod placement;
 mod plan;
 mod reach;
 mod road;
+mod roots;
 mod rules;
 mod tool;
 mod verbs;

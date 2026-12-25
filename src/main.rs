@@ -17,6 +17,7 @@ use bmo_arbiter::install::{
 use bmo_arbiter::master::Master;
 use bmo_arbiter::placement::{Board, Placer, declaration_roots_from_env};
 use bmo_arbiter::reach::{NodeRegistry, NodeShell, home};
+use bmo_arbiter::roots::DeclarationRoots;
 use bmo_arbiter::rules::{NodeFacts, rules_path};
 use bmo_arbiter::serve::{LiveWorld, Settings, master_port, master_token, once, serve};
 use bmo_arbiter::verbs::{
@@ -123,6 +124,11 @@ enum Verb {
     /// Take the lend settings off, so the card is lent no more.
     #[arg(long)]
     off: bool,
+  },
+  /// Take out of a settings file's CARD_DECLARATIONS each root a service now states for itself.
+  RetireDeclarations {
+    #[arg(long)]
+    settings: PathBuf,
   },
   /// Print a node's occupants order and the last changes its arbiter took up.
   Occupants {
@@ -343,6 +349,12 @@ async fn run(verb: Verb, roots: &Roots) -> Result<bool, String> {
       lend(&node, &calls, text.as_deref(), &rival_units_from_env(), &Timing::from_env(), &say).await?;
       Ok(true)
     }
+    Verb::RetireDeclarations { settings } => {
+      for root in roots.declaration_roots.retire(&settings)? {
+        say(format!("{}: stated by its service now", root.display()));
+      }
+      Ok(true)
+    }
     Verb::Occupants { node } => {
       let view = read_occupants(&shell(roots, &node).await?, 5).await?;
       say(format!(
@@ -373,12 +385,25 @@ async fn main() -> ExitCode {
     }
   };
   let data_root = cli.data_root.unwrap_or_else(own_data_root);
+  let slots = bmo_arbiter::admission::Account::from_env()
+    .and_then(|account| account.map(|account| account.slots(&data_root)).transpose())
+    .unwrap_or_else(|fault| {
+      eprintln!("bmo-arbiter: {fault}; no service's own card declaration is read");
+      None
+    });
   let roots = Roots {
     registry: NodeRegistry::from_env(&data_root),
     data_root,
     code_root,
-    declaration_roots: declaration_roots_from_env(),
+    declaration_roots: Arc::new(DeclarationRoots::new(declaration_roots_from_env(), slots)),
   };
+  // The verbs that read the declarations; the master reads the slot again with each read of them.
+  if matches!(
+    cli.verb,
+    Some(Verb::Check | Verb::Push { .. } | Verb::Rules { .. } | Verb::RetireDeclarations { .. })
+  ) {
+    roots.declaration_roots.refresh().await;
+  }
   let ran = match cli.verb {
     None => stand(roots, cli.once).await.map(|()| true),
     Some(verb) => run(verb, &roots).await,

@@ -113,7 +113,7 @@ data root and reads the deployment's own settings from `~/.config/bmo-arbiter/en
 | `BMO_DATA_DIR` | the master's data root, whose `placements/` holds the rules, the placements, the request journal and the unit descriptions | `~/.local/share/bmo/data` |
 | `BMO_CODE_ROOT` | the arbiter's own tree: the `card/` package the install uploads, and the git checkout whose commit the version it carries names | `BMO_DEPLOY_DIR` where it names an arbiter tree, else the deploy link beside the binary where it stands in a release, else the tree the binary stands in; where the binary's place cannot be read, the command ends naming `--code-root` |
 | `BMO_DEPLOY_DIR` | the deploy link of the arbiter's own release, read afresh each time. The same shell variable names the release of whatever unit started the shell, so a value under which no `card/` package stands is another unit's tree and is passed by, the rules after it standing | none |
-| `CARD_DECLARATIONS` | the declaration roots, separated by `:` (「Declarations」) | no root, so no service is declared |
+| `CARD_DECLARATIONS` | declaration roots, separated by `:`, beside those services state for themselves (「Declarations」) | no named root |
 | `CARD_MASTER_TOKEN` | the bearer token every route of the master takes but the health; the command's `place` and `remove` send it, and the MCP server sends it where agency's key does not stand or is refused | none: the master answers a call with no credential on its loopback |
 | `CARD_ACCOUNT_URL` | the account service's address, which the master declares its relations to and asks whom a key belongs to (「Who may call」) | none: the master declares nothing and takes no key |
 | `CARD_ACCOUNT_TOKEN_FILE` | the file holding the account service's bearer token, required where `CARD_ACCOUNT_URL` is set | none |
@@ -572,7 +572,11 @@ The node arbiter reads the occupants and rules files again within a second of a 
 
 ### Declarations
 
-- **The roots** are the directories `CARD_DECLARATIONS` names. In each root the master reads, again for
+- **The roots** are the directories `CARD_DECLARATIONS` names, and the `root` of each service that fills
+  `agency/card-declarations` (bmo-app-sdk's `docs/slots.md`), read again before the declarations are; of a
+  service's root its own declaration alone is read, a root it states that does not read leaves out that service
+  alone, and a directory both name is read once, as `CARD_DECLARATIONS` names it. While the list of attachments
+  has not been read, the named roots alone stand. In each root the master reads, again for
   every request and every round:
   - every `<service>.card.toml` its git index holds, checked-out submodules included, its adapter run from
     the file's directory; in a root that is no git work tree, every `<service>.card.toml` found under it
@@ -686,6 +690,7 @@ says, `1` where it ran and failed, `2` where its words do not read; what it prin
 | *(none)* | | stands as the master until a stop drains it (「A stop」) |
 | `--once` | | reads every slave once, prints the cluster as JSON and ends |
 | `mcp` | `[--master <url>] [--card <url>] [--token <token>]` | the harness plugin's MCP server on standard input and output (「The clients and the harness plugin」): the master's tools call `--master`, else `http://127.0.0.1:<CARD_MASTER_PORT>`, under agency's key and then `--token`, else `CARD_MASTER_TOKEN`; the node's tools call `--card`, else `http://127.0.0.1:<CARD_TURN_PORT>` |
+| `retire-declarations` | `--settings <file>` | takes out of the file's `CARD_DECLARATIONS` each directory a service states for itself (「Declarations」); a deployment runs it on the unit's environment file |
 | `check` | | reads the rules and says what they would place where — the claimants, each group with the nodes it chooses, the units and the rules — writing nothing; fails where a unit's `vram_mib` is more than any answering card it may stand on holds once its group's `reserve_mib` is kept back |
 | `push` | `[--node <node> …]` | writes each node whose arbiter answers, or each node named, its part of the rules (「The node files」), and a line of `placements/card-rules.log` |
 | `rules` | `--node <node> --json [--desktop true\|false]` | prints the part of the rules that reaches one node, the JSON a push writes; whether the machine is a desktop is its slave's to say where it answers, else the flag's, else not |

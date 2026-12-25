@@ -38,8 +38,8 @@ name = "arbiter.master"
 file = "env/arbiter.token"
 
 # The master's deployment settings, read by its unit as its EnvironmentFile. The data root is the shared one, where
-# the rules and the placements stand. The declaration roots are added by the services that declare themselves, each
-# as its own CARD_DECLARATIONS line; a hub node is reached through the jake hub's console in its checkout.
+# the rules and the placements stand. A service that declares a card names its own
+# declaration root in its attachment (docs/api.md, 「Declarations」); a hub node is reached through the jake hub's console in its checkout.
 [[settings]]
 file = "~/.config/bmo-arbiter/env"
 text = """

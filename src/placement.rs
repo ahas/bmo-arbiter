@@ -257,7 +257,7 @@ fn walked_declarations(root: &Path) -> Result<Vec<PathBuf>, String> {
 /// Every declaration of one root: each one the root's git index holds, a checked-out submodule's among
 /// them, or each found under a root that is no git tree, found by its name; and each in the manifest
 /// placed for a tool folder of its `tools/`.
-fn root_declarations(root: &Path) -> Result<Vec<Declaration>, String> {
+pub(crate) fn root_declarations(root: &Path) -> Result<Vec<Declaration>, String> {
   let files = if in_work_tree(root)? {
     indexed_declarations(root)?
   } else {
@@ -285,6 +285,11 @@ pub fn declarations(roots: &[PathBuf]) -> Result<Vec<Declaration>, String> {
   for root in roots {
     read.extend(root_declarations(root)?);
   }
+  unique_declarations(read)
+}
+
+/// The declarations in order of service, two of one service refused.
+pub(crate) fn unique_declarations(read: Vec<Declaration>) -> Result<Vec<Declaration>, String> {
   let mut found: Vec<Declaration> = Vec::new();
   for declaration in read {
     if found.iter().any(|one| one.service == declaration.service) {
@@ -428,6 +433,10 @@ pub type Say = Arc<dyn Fn(String) + Send + Sync>;
 
 /// What the master needs of the world to place a service, replaced in tests.
 pub trait Hands: Send + Sync {
+  /// Who states card declarations of their own, read again before the declarations are.
+  fn refresh_declarations(&self) -> BoxFuture<'_, ()> {
+    Box::pin(async {})
+  }
   /// The services declared in the tree the hands install from, read as it stands now.
   fn declarations(&self) -> Result<Vec<Declaration>, String>;
   fn nodes(&self) -> BoxFuture<'_, Result<Vec<NodeRow>, String>>;
@@ -626,7 +635,8 @@ impl Placer {
   }
 
   /// The declarations as the hands read them now, kept for the request taking them.
-  fn read_declarations(&self) -> Result<(), String> {
+  async fn read_declarations(&self) -> Result<(), String> {
+    self.hands.refresh_declarations().await;
     let read = self
       .hands
       .declarations()
@@ -750,7 +760,7 @@ impl Placer {
   /// The first start's state, out of what stands: each service's nodes from its adapter, else from the
   /// roles that name it; a service whose adapter and roles disagree is unsettled.
   pub async fn adopt(&self, say: &Say) -> Result<Placements, String> {
-    self.read_declarations()?;
+    self.read_declarations().await?;
     if let Some(standing) = self.state()? {
       self.show(&standing);
       return Ok(standing);
@@ -809,7 +819,7 @@ impl Placer {
   /// What differs between the master's state and what stands, each said once and none of it followed.
   pub async fn drift(&self, say: &Say) -> Result<Vec<String>, String> {
     let Some(placements) = self.state()? else { return Ok(Vec::new()) };
-    self.read_declarations()?;
+    self.read_declarations().await?;
     let declarations = self.declared();
     let mut found = Vec::new();
     for declaration in declarations.iter().filter(|one| one.adapter.is_some()) {
@@ -873,7 +883,7 @@ impl Placer {
       Ok(None) => return,
       Err(why) => return say(format!("the journal of a request left unfinished does not read: {why}")),
     };
-    if let Err(why) = self.read_declarations() {
+    if let Err(why) = self.read_declarations().await {
       say(why);
     }
     let text = format!(
@@ -952,7 +962,7 @@ impl Placer {
 
   /// A request run whole, or why it stopped; what it did undone where it stopped short.
   pub async fn run(&self, verb: Verb, service: &str, node: &str, say: &Say) -> Result<(), Stopped> {
-    let outcome = match self.read_declarations() {
+    let outcome = match self.read_declarations().await {
       Err(why) => Err(refuse(why)),
       Ok(()) if verb == Verb::Place => self.place(service, node, say).await,
       Ok(()) => self.remove(service, node, say).await,
