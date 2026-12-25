@@ -23,8 +23,8 @@ contracts are `docs/api.md`.
   | `compute` | the engine's compute buffer on that card, and its compute pools |
   | `stage` | everything one stage of a pipeline keeps on that card, unloaded whole by stopping it |
 
-  A checkpoint of a whole-card engine (`classifier/<checkpoint>@<node>`) and a voice model
-  (`voice/<model>@<node>`) are units of the rules too. A part with several buffers (the main store and the
+  A checkpoint of a whole-card engine (`classifier/<checkpoint>@<node>`) and a speech model
+  (`speech/<model>@<node>`) are units of the rules too. A part with several buffers (the main store and the
   MTP head's, say) is one unit; each buffer has its own slot.
 - **An owner is the process whose card memory the unit is,** and the owner does the copying, at its
   slave's word; the slave decides what, when and where to. Two kinds of owner unload single units: a
@@ -734,7 +734,7 @@ sequenceDiagram
 - **A node's order is computed, never written by hand:**
   - the desktop, where the node's machine is a person's desktop;
   - then the services standing on the node, by tier (「Tiers」), lower first, those of one tier written as
-    one word joined by `=`, by name (`song=voice`);
+    one word joined by `=`, by name (`vision=coder`);
   - then `*`, on a node reserved for no service.
   - The claimants the rules stand first come before it on every node anyway (`docs/node-arbiter.md`,
     「Claimants」), so it names none of them.

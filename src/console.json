@@ -7,13 +7,15 @@
   "apiPrefix": "/cluster",
   "role": "member",
   "entry": false,
-  "calls": [
-    "node"
-  ],
+  "calls": [],
   "relays": [
     {
       "method": "GET",
       "path": "/events"
+    },
+    {
+      "method": "GET",
+      "path": "/machines"
     }
   ],
   "panels": [

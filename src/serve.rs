@@ -32,7 +32,7 @@ use tokio::sync::{broadcast, mpsc, watch};
 use tokio::task::JoinHandle;
 
 use crate::admission::{Account, Admission, Denial, from_screen, need_of, screen_route};
-use crate::demands::{Demands, NO_MACHINES};
+use crate::demands::Demands;
 use crate::master::{BoxFuture, Master, Reached, World};
 use crate::picture::detail_from;
 use crate::placement::{AdapterAnswer, Declaration, Hands, Placer, Say, write_whole};
@@ -514,17 +514,17 @@ async fn demand_answer(
 ) -> Response {
   let deadline = Instant::now() + Duration::from_millis(wait_ms.unwrap_or(0));
   loop {
-    let (read, no_machines) = {
-      let book = app.demands.book.lock().unwrap();
-      (book.held.get(&id).map(|held| (held.news, held.answer(now_ms()))), book.no_machines)
+    let (ended, read) = {
+      let mut book = app.demands.book.lock().unwrap();
+      let ended = book.end_unplaceable(id, now_ms());
+      (ended, book.held.get(&id).map(|held| (held.news, held.answer(now_ms()))))
     };
+    if let Some((code, why)) = ended {
+      return refused(code, why);
+    }
     let Some((now, demand)) = read else {
       return refused(ErrorCode::NotFound, format!("the master holds no demand {id}"));
     };
-    if no_machines && demand.state == DemandState::Waiting {
-      app.demands.book.lock().unwrap().give_back(id);
-      return refused(ErrorCode::NoPlace, NO_MACHINES.to_owned());
-    }
     let left = deadline.saturating_duration_since(Instant::now());
     let waits = (watch || demand.state == DemandState::Waiting) && !app.stopping.is_set();
     if now != news || left.is_zero() || !waits {

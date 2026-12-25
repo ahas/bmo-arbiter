@@ -223,6 +223,15 @@ impl Book {
     Ok(self.held.entry(held.id).or_insert(held))
   }
 
+  /// A waiting demand given back where nothing lists machines, with what its caller is answered.
+  pub fn end_unplaceable(&mut self, id: i64, now_ms: i64) -> Option<Refused> {
+    if !self.no_machines || self.held.get(&id)?.answer(now_ms).state != DemandState::Waiting {
+      return None;
+    }
+    self.give_back(id);
+    Some((ErrorCode::NoPlace, NO_MACHINES.into()))
+  }
+
   /// A demand given back, every card of it; a card lent to it within another demand owed back to that
   /// demand, its own service to be brought up there again. Whether the book held it.
   pub fn give_back(&mut self, id: i64) -> bool {

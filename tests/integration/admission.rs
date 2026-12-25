@@ -31,7 +31,7 @@ async fn the_master_declares_its_relations_under_its_key_as_it_starts() {
 async fn a_key_is_admitted_by_the_relation_its_unit_declared_and_refused_without_it() {
   let account = Account::stand(&[
     ("key-web", "web"),
-    ("key-ear", "ear"),
+    ("key-other", "other"),
     ("key-agency", "agency"),
     ("key-arbiter", "arbiter"),
   ])
@@ -43,7 +43,7 @@ async fn a_key_is_admitted_by_the_relation_its_unit_declared_and_refused_without
   assert_eq!(status, 200, "a unit holding viewer on the cluster reads it");
   let (status, said) = world.asked(Method::GET, "/cluster", Some("key-unknown"), None).await;
   assert_eq!((status, said["code"].as_str()), (403, Some("forbidden")), "a key no unit owns");
-  let (status, said) = world.asked(Method::GET, "/cluster", Some("key-ear"), None).await;
+  let (status, said) = world.asked(Method::GET, "/cluster", Some("key-other"), None).await;
   assert_eq!(
     (status, said["code"].as_str()),
     (403, Some("forbidden")),
@@ -85,7 +85,7 @@ async fn a_key_is_admitted_by_the_relation_its_unit_declared_and_refused_without
     [
       (json!("key-web"), json!("viewer"), json!("arbiter/cluster:all")),
       (json!("key-unknown"), json!("viewer"), json!("arbiter/cluster:all")),
-      (json!("key-ear"), json!("viewer"), json!("arbiter/cluster:all")),
+      (json!("key-other"), json!("viewer"), json!("arbiter/cluster:all")),
       (json!("key-web"), json!("editor"), json!("arbiter/placement:all")),
       (json!("key-agency"), json!("editor"), json!("arbiter/demand:all")),
     ]

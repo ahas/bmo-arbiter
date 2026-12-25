@@ -1239,3 +1239,18 @@ async fn a_demand_is_not_judged_on_a_node_no_group_chooses_and_says_which() {
   let reason = waiting.reason.expect("it waits").text;
   assert!(reason.contains("no declaration gives a its reserve_mib"), "{reason}");
 }
+
+#[tokio::test]
+async fn a_waiting_demand_ends_once_nothing_lists_machines() {
+  let (mut master, stand, demands) = demanding(&["a"], two_engines(), &[("coder", &["a"])], &[]).await;
+  let waiting = ask(&demands, "coder", None, None);
+  assert!(demands.book.lock().unwrap().end_unplaceable(waiting, 1000).is_none());
+
+  *stand.vacant.lock().unwrap() = true;
+  master.discover().await;
+
+  let mut book = demands.book.lock().unwrap();
+  let (code, _) = book.end_unplaceable(waiting, 1000).expect("the demand is ended");
+  assert_eq!(code, bmo_arbiter_client::ErrorCode::NoPlace);
+  assert!(book.held.is_empty());
+}

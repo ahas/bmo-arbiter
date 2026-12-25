@@ -69,6 +69,8 @@ struct Stand {
   roles: Mutex<HashMap<String, String>>,
   commands: Mutex<Vec<String>>,
   nodes: Vec<String>,
+  /// Whether nothing lists machines, which the test sets.
+  vacant: Mutex<bool>,
   meet: Option<(&'static str, tokio::sync::Barrier)>,
   /// Every move refused, as a slave whose owner cannot unload answers it.
   refuse_moves: AtomicBool,
@@ -128,7 +130,14 @@ struct StandWorld(Arc<Stand>);
 
 impl World for StandWorld {
   fn list_nodes(&self) -> BoxFuture<'_, Vec<String>> {
-    Box::pin(async { self.0.nodes.clone() })
+    Box::pin(async {
+      let vacant = *self.0.vacant.lock().unwrap();
+      if vacant { Vec::new() } else { self.0.nodes.clone() }
+    })
+  }
+
+  fn no_machines(&self) -> BoxFuture<'_, bool> {
+    Box::pin(async { *self.0.vacant.lock().unwrap() })
   }
 
   fn reach<'a>(&'a self, name: &'a str) -> BoxFuture<'a, Result<Reached, String>> {
@@ -256,6 +265,7 @@ fn master_of(
     roles: Mutex::new(HashMap::new()),
     commands: Mutex::new(Vec::new()),
     nodes: nodes.iter().map(|node| node.to_string()).collect(),
+    vacant: Mutex::default(),
     meet,
     refuse_moves: AtomicBool::new(false),
     ran_on: Mutex::new(Vec::new()),

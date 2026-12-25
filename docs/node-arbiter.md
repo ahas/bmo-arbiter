@@ -119,7 +119,7 @@ keeps its model on it until another asks for the card.
   by the arbiter itself, as the lend service.
 - **Who has a place is the node's own file,** `~/.config/bmo-card/occupants`: its words, highest first,
   one line or several, `#` starting a remark. A word is an occupant's name, several names joined by `=`
-  standing at one rank (`song=voice`), or `*`, which stands for every declared service the file does not
+  standing at one rank (`vision=coder`), or `*`, which stands for every declared service the file does not
   name, never for a claimant.
 - **The ranks are the tiers** where the node's part of the rules carries them (`tiers`, 「Priority and
   yielding」): the claimants the rules stand first, then every occupant with a place by its tier, lower
@@ -306,7 +306,7 @@ long the wait is counted at, and it carries on once its turn comes. The wire con
 sequenceDiagram
   participant O as Occupant
   participant A as Arbiter
-  O->>A: POST /tickets {"serviceName": "voice", "waitMs": 20000}
+  O->>A: POST /tickets {"serviceName": "vision", "waitMs": 20000}
   Note over A: held open until the turn is handed on
   A-->>O: 201 {"id", "turn": true}
   loop each request of its own
