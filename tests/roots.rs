@@ -10,9 +10,8 @@ use serde_json::json;
 
 fn declare(root: &Path, service: &str) {
   std::fs::create_dir_all(root).unwrap();
-  let text = format!(
-    "service = \"{service}\"\ncard_mib = 1\npriority = 40\nspread = \"many\"\nalone = false\n"
-  );
+  let text =
+    format!("service = \"{service}\"\ncard_mib = 1\npriority = 40\nspread = \"many\"\nalone = false\n");
   std::fs::write(root.join(format!("{service}.card.toml")), text).unwrap();
 }
 
