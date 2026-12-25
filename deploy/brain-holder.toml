@@ -1,4 +1,4 @@
-# This service's standing line in every agent's brain: when to reach for it. How its tools are called is
+# This service's standing lines in every agent's brain: when to reach for it. How its tools are called is
 # their manuals', handed with a tool's first call in a session.
 held_by = "arbiter"
 
@@ -8,3 +8,9 @@ type = "tip"
 text = "Read the cards with bmo/gpu; take a ticket with arbiter_ticket_take before loading a card."
 situations = ["a GPU card idle or busy, or a model to load"]
 always = true
+
+[[memory]]
+key = "arbiter.job-card"
+type = "tip"
+text = "In a job, a card for measuring, benching or tuning is used only on a turn from that node's arbiter, asked under an occupant the node lists: a ticket with arbiter_ticket_take, given back with arbiter_ticket_return, or `python3 ~/bmo-card/turn.py --service <occupant> -- <command>` on the node. Never stop another's service by hand. Give every turn back before you report, and say what was released and when."
+situations = ["a job needs a GPU for a measurement or a benchmark", "tuning a model or an engine on a card for an item", "running a bench on a GPU node"]
