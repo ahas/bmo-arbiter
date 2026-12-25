@@ -29,7 +29,13 @@ async fn the_master_declares_its_relations_under_its_key_as_it_starts() {
 
 #[tokio::test]
 async fn a_key_is_admitted_by_the_relation_its_unit_declared_and_refused_without_it() {
-  let account = Account::stand(&[("key-web", "web"), ("key-ear", "ear"), ("key-agency", "agency"), ("key-arbiter", "arbiter")]).await;
+  let account = Account::stand(&[
+    ("key-web", "web"),
+    ("key-ear", "ear"),
+    ("key-agency", "agency"),
+    ("key-arbiter", "arbiter"),
+  ])
+  .await;
   let world = world().with_account(&account, "key-arbiter").start();
   account.declaration().await;
 
@@ -99,7 +105,10 @@ async fn the_masters_own_token_is_taken_without_asking_the_account_service_and_n
 
 #[tokio::test]
 async fn no_key_is_let_through_where_the_account_service_does_not_answer() {
-  let world = world().with_token("secret").with_account_at("http://127.0.0.1:1", "key-arbiter").start();
+  let world = world()
+    .with_token("secret")
+    .with_account_at("http://127.0.0.1:1", "key-arbiter")
+    .start();
   let (status, said) = world.asked(Method::GET, "/cluster", Some("key-web"), None).await;
   assert_eq!((status, said["code"].as_str()), (503, Some("not-ready")));
   let (status, said) = world.asked(Method::GET, "/cluster", None, None).await;

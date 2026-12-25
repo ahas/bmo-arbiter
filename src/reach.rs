@@ -367,7 +367,10 @@ impl NodeRegistry {
   // The first filler by name, none where nothing fills the slot; an error is a list never read.
   async fn filler(&self) -> Result<Option<Attachment>, String> {
     let Some(slots) = &self.slots else { return Ok(None) };
-    slots.first(MACHINES).await.map_err(|why| format!("who fills {MACHINES} could not be read: {why}"))
+    slots
+      .first(MACHINES)
+      .await
+      .map_err(|why| format!("who fills {MACHINES} could not be read: {why}"))
   }
 
   /// The name of the service that lists the machines, as a console calls it; none where none is known to.
