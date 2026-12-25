@@ -37,6 +37,13 @@ repository = "bmo-chat"
 # The master's binary and the hosted tool's executable.
 binaries = ["bmo-arbiter", "gpu-tool"]
 
+# The console bundle: its locked packages laid and its folder built on the building machine, then copied into
+# the release the master serves it from.
+[[build.step]]
+id = "console-bundle"
+dir = "client"
+command = "bun install --frozen-lockfile && bun run bundle && release=\"$(git rev-parse --show-toplevel)/../deploy-releases/$(git rev-parse HEAD | cut -c1-12)/client\" && mkdir -p \"$release\" && rm -rf \"$release/dist\" && cp -r dist \"$release/\""
+
 # The master runs from its own deploy tree. A release, a worktree of the commit or the tree an artifact unpacks,
 # holds the `card/` package the master's install uploads to every node beside `bin/bmo-arbiter`, and the master
 # reads both through the deploy link (docs/api.md, 「Settings」, `BMO_CODE_ROOT`). Its unit is a `binary` one,
@@ -45,18 +52,6 @@ binaries = ["bmo-arbiter", "gpu-tool"]
 root = "~/.local/share/bmo-arbiter"
 data_root = "~/.local/share/bmo-arbiter/data"
 units = ["deploy/systemd/*.service"]
-
-# The console bundle the master serves from the release: its locked packages laid and its folder built inside
-# the release.
-[[deploy.step]]
-id = "console-bundle"
-phase = "before-flip"
-command = '''
-set -eu
-cd client
-bun install --frozen-lockfile
-bun run bundle
-'''
 
 # The master's identity key, the one it declares its relations and asks who fills a slot under; a key that stands is
 # left as it is (the testbed's docs/boundary.md, 「`identity`」).
