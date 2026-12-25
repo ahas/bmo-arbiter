@@ -25,11 +25,9 @@ use bmo_arbiter::verbs::{
 };
 use bmo_arbiter_client::ArbiterClient;
 use bmo_arbiter_client::placements::PlacementKind;
-use bmo_arbiter_plugin::{ArbiterServer, Clients};
+use bmo_arbiter_plugin::Clients;
 use bmo_chain::identity_key;
 use clap::{Parser, Subcommand};
-use rmcp::ServiceExt;
-use rmcp::transport::stdio;
 
 #[derive(Parser)]
 #[command(
@@ -219,14 +217,7 @@ async fn mcp(
     )?,
     node: ArbiterClient::new(&card, None)?,
   };
-  let served = ArbiterServer::new(clients)
-    .serve(stdio())
-    .await
-    .map_err(|why| format!("the MCP session did not start: {why}"))?;
-  served
-    .waiting()
-    .await
-    .map_err(|why| format!("the MCP session ended in a failure: {why}"))?;
+  bmo_app_mcp::serve(bmo_arbiter_plugin::server(clients)).await?;
   Ok(true)
 }
 

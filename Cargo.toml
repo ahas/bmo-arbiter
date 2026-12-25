@@ -16,6 +16,10 @@ axum = { version = "0.8.9", features = ["macros", "multipart", "ws"] }
 # The base library the road between units of one machine is taken by: the socket beside a port.
 bmo-app-transport = { path = "../../base/app-sdk/crates/transport" }
 dotenvy = "0.15.7"
+# The plumbing under the published client, the harness plugin's server and the API document's pieces.
+bmo-app-client = { path = "../../base/app-sdk/crates/client" }
+bmo-app-mcp = { path = "../../base/app-sdk/crates/mcp", features = ["client"] }
+bmo-app-openapi = { path = "../../base/app-sdk/crates/openapi" }
 futures-util = "0.3.34"
 jsonschema = { version = "0.58.6", default-features = false }
 reqwest = { version = "0.13.5", features = ["json", "query", "stream"] }
@@ -57,6 +61,8 @@ bmo-console-face = { path = "../../base/chat/console-face" }
 # The account service's client: the relations this master declares and the keys of the units that call it.
 bmo-chain = { path = "../../base/chat/chain" }
 bmo-arbiter-plugin = { path = "crates/plugin" }
+# The harness plugin's server, run by the command.
+bmo-app-mcp.workspace = true
 chrono = { version = "0.4.41", default-features = false, features = ["std", "clock"] }
 clap = { version = "4.5.40", features = ["derive", "env", "string"] }
 futures-util.workspace = true
@@ -64,7 +70,6 @@ futures-util.workspace = true
 ignore = "0.4.23"
 regex = "1.11.1"
 reqwest.workspace = true
-rmcp.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 serde-saphyr = { version = "1.3.0", default-features = false, features = ["deserialize"] }
@@ -75,6 +80,8 @@ tokio.workspace = true
 toml = { version = "0.8.23", default-features = false, features = ["parse"] }
 
 [dev-dependencies]
+# The road checks the tests share.
+bmo-app-testing = { path = "../../base/app-sdk/crates/testing" }
 gpu-tool = { path = "tools/gpu" }
 # The stop's tests hold a call open on a bare connection and read its answers as HTTP.
 httparse = "1.10.1"

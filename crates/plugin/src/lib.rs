@@ -10,7 +10,7 @@ mod server;
 mod tools;
 
 pub use openapi::{openapi, openapi_json};
-pub use server::ArbiterServer;
+pub use server::server;
 pub use tools::{Answered, ArbiterTool, Clients, Program, ToolFailure, tools};
 
 /// The version the MCP server names itself at: the set's version the build was made at, which the testbed

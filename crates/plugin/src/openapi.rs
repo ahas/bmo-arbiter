@@ -6,6 +6,7 @@
 
 use std::collections::BTreeMap;
 
+use bmo_app_openapi::{Declares, Inputs, answered, generator as schema_generator};
 use bmo_arbiter_client::card::{
   Card, CardPlaces, CardUnit, CardUnitChanges, CardUnitPage, Ticket, TicketAsk, TicketChanges, TicketQuery,
 };
@@ -16,7 +17,7 @@ use bmo_arbiter_client::events::{EventKind, EventPage, EventsQuery, Health};
 use bmo_arbiter_client::placements::{Placement, PlacementAsk};
 use bmo_arbiter_client::usage::Usage;
 use bmo_arbiter_client::{ErrorCode, WireError};
-use schemars::generate::{SchemaGenerator, SchemaSettings};
+use schemars::generate::{Contract, SchemaGenerator};
 use schemars::{JsonSchema, Schema};
 use serde_json::{Map, Value, json};
 
@@ -38,13 +39,7 @@ const DESCRIPTION: &str = "The card arbiter: the master, one for the system, whi
 
 /// The arbiter's OpenAPI document.
 pub fn openapi() -> Value {
-  let mut generator = SchemaSettings::draft2020_12()
-    .for_serialize()
-    .with(|settings| {
-      settings.definitions_path = SCHEMAS.into();
-      settings.meta_schema = None;
-    })
-    .into_generator();
+  let mut generator = schema_generator(SCHEMAS, Contract::Serialize);
   let error = generator.subschema_for::<WireError>();
   let mut paths: BTreeMap<&str, Map<String, Value>> = BTreeMap::new();
 
@@ -80,7 +75,7 @@ pub fn openapi() -> Value {
     .collect();
   let responses: Map<String, Value> = ErrorCode::ALL
     .into_iter()
-    .map(|code| (response_name(code), answered(&error, &[code])))
+    .map(|code| (response_name(code), answered(&error, &[code], ErrorCode::meaning)))
     .collect();
 
   json!({
@@ -131,20 +126,6 @@ pub fn openapi_json() -> String {
   text
 }
 
-/// An answer in the error shape with one of these codes, all answered with one status.
-fn answered(error: &Schema, codes: &[ErrorCode]) -> Value {
-  let meaning = |code: ErrorCode| format!("`{code}`: {}", code.meaning());
-  let description = match codes {
-    [code] => meaning(*code),
-    _ => codes.iter().map(|&code| format!("- {}", meaning(code))).collect::<Vec<_>>().join("\n"),
-  };
-
-  json!({
-    "description": description,
-    "content": { "application/json": { "schema": error } },
-  })
-}
-
 /// The name the answer of one code stands under in the document: the code's own name in Rust.
 fn response_name(code: ErrorCode) -> String {
   format!("{code:?}")
@@ -184,14 +165,14 @@ struct Route {
   served: Served,
   id: &'static str,
   summary: &'static str,
-  /// The path and query parameters, as OpenAPI parameter objects.
-  parameters: Vec<Value>,
-  body: Option<Schema>,
+  inputs: Inputs<ErrorCode>,
   answer: Answer,
-  /// Whether the route can answer 500 `failed`.
-  can_fail: bool,
-  /// The refusals the route can answer, each with its code's status.
-  refuses: Vec<ErrorCode>,
+}
+
+impl Declares<ErrorCode> for Route {
+  fn inputs(&mut self) -> &mut Inputs<ErrorCode> {
+    &mut self.inputs
+  }
 }
 
 impl Route {
@@ -209,85 +190,17 @@ impl Route {
       served,
       id,
       summary,
-      parameters: Vec::new(),
-      body: None,
+      inputs: Inputs::default(),
       answer,
-      can_fail: true,
-      refuses: Vec::new(),
     }
   }
 
-  /// A path parameter of type `T`, written `{name}` in the path.
-  fn at<T: JsonSchema>(mut self, generator: &mut SchemaGenerator, name: &str, description: &str) -> Self {
-    self.parameters.push(json!({
-      "name": name,
-      "in": "path",
-      "required": true,
-      "description": description,
-      "schema": generator.subschema_for::<T>(),
-    }));
-    self
-  }
-
-  /// The query parameters, one for each field of the query's type.
-  fn query<Query: JsonSchema>(mut self, generator: &mut SchemaGenerator) -> Self {
-    let schema = generator.root_schema_for::<Query>();
-    let required: Vec<&str> = schema
-      .get("required")
-      .and_then(Value::as_array)
-      .map(|names| names.iter().filter_map(Value::as_str).collect())
-      .unwrap_or_default();
-    let properties = schema.get("properties").and_then(Value::as_object).cloned().unwrap_or_default();
-
-    for (name, mut property) in properties {
-      let description = property.as_object_mut().and_then(|fields| fields.remove("description"));
-
-      // A query parameter is sent or left out, never sent as null.
-      if let Some(Value::Array(types)) = property.get_mut("type") {
-        types.retain(|one| one != "null");
-
-        if let [only] = types.as_slice() {
-          property["type"] = only.clone();
-        }
-      }
-      let mut parameter = json!({
-        "name": name,
-        "in": "query",
-        "required": required.contains(&name.as_str()),
-        "schema": property,
-      });
-
-      if let Some(description) = description {
-        parameter["description"] = description;
-      }
-
-      self.parameters.push(parameter);
-    }
-
-    self
-  }
-
-  fn body<Body: JsonSchema>(mut self, generator: &mut SchemaGenerator) -> Self {
-    self.body = Some(generator.subschema_for::<Body>());
-    self
-  }
-
-  fn never_fails(mut self) -> Self {
-    self.can_fail = false;
-    self
-  }
-
-  fn refuses(mut self, codes: &[ErrorCode]) -> Self {
-    self.refuses.extend_from_slice(codes);
-    self
-  }
-
-  /// The route's operation. A status that one code answers refers to that code's answer; a status that
-  /// several share describes them together.
   fn operation(self, error: &Schema) -> Value {
     let mut codes = Vec::new();
 
-    if self.body.is_some() || self.parameters.iter().any(|parameter| parameter["in"] == "query") {
+    if self.inputs.body.is_some()
+      || self.inputs.parameters.iter().any(|parameter| parameter["in"] == "query")
+    {
       codes.push(ErrorCode::BadRequest);
     }
 
@@ -297,13 +210,13 @@ impl Route {
       codes.push(ErrorCode::NotReady);
     }
 
-    if self.can_fail {
+    if self.inputs.can_fail {
       codes.push(ErrorCode::Failed);
     }
 
     let mut statuses: BTreeMap<u16, Vec<ErrorCode>> = BTreeMap::new();
 
-    for &code in codes.iter().chain(&self.refuses) {
+    for &code in codes.iter().chain(&self.inputs.refuses) {
       let shared = statuses.entry(code.status()).or_default();
 
       if !shared.contains(&code) {
@@ -375,7 +288,7 @@ impl Route {
     for (status, codes) in statuses {
       let answer = match codes.as_slice() {
         [code] => json!({ "$ref": format!("#/components/responses/{}", response_name(*code)) }),
-        _ => answered(error, &codes),
+        _ => answered(error, &codes, ErrorCode::meaning),
       };
 
       responses.insert(status.to_string(), answer);
@@ -400,11 +313,11 @@ impl Route {
       Served::Master => {}
     }
 
-    if !self.parameters.is_empty() {
-      operation["parameters"] = self.parameters.into();
+    if !self.inputs.parameters.is_empty() {
+      operation["parameters"] = self.inputs.parameters.into();
     }
 
-    if let Some(body) = self.body {
+    if let Some(body) = self.inputs.body {
       operation["requestBody"] = json!({
         "required": true,
         "content": { "application/json": { "schema": body } },

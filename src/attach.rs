@@ -1,7 +1,7 @@
 //! What the service tells the account service it offers (bmo-app-sdk's `docs/attach.md`), stated as it serves.
 
 use std::collections::BTreeMap;
-use std::net::{Ipv4Addr, SocketAddr};
+use std::net::SocketAddr;
 use std::time::Duration;
 
 use bmo_app_attach::{Account, Fill, Offer, Section, SectionDefault};
@@ -34,15 +34,11 @@ pub async fn announce(
   address: &str,
   token: &str,
   key: &str,
-  mut listening: SocketAddr,
+  listening: SocketAddr,
   pause: Duration,
 ) -> Result<(), String> {
-  if listening.ip().is_unspecified() {
-    listening.set_ip(Ipv4Addr::LOCALHOST.into());
-  }
-
   Account::new(address, token, key)
-    .announce_when_answered(&format!("http://{listening}"), &offer(), pause)
+    .announce_listening(listening, &offer(), pause)
     .await
     .map_err(|why| why.to_string())
 }

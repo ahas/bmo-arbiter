@@ -3,6 +3,7 @@
 
 use std::fmt;
 
+use bmo_app_client::ServiceCode;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
@@ -115,25 +116,9 @@ impl fmt::Display for ErrorCode {
   }
 }
 
+impl ServiceCode for ErrorCode {
+  const SERVICE: &'static str = "the arbiter";
+}
+
 /// The body of every answer that is not the route's own: its code and an English sentence.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
-#[schemars(rename = "Error")]
-pub struct WireError {
-  pub code: ErrorCode,
-  pub error: String,
-}
-
-impl WireError {
-  pub fn new(code: ErrorCode, error: impl Into<String>) -> Self {
-    Self {
-      code,
-      error: error.into(),
-    }
-  }
-}
-
-impl fmt::Display for WireError {
-  fn fmt(&self, out: &mut fmt::Formatter<'_>) -> fmt::Result {
-    write!(out, "{} ({})", self.error, self.code)
-  }
-}
+pub type WireError = bmo_app_client::WireError<ErrorCode>;

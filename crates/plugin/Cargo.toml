@@ -6,6 +6,8 @@ edition.workspace = true
 license.workspace = true
 
 [dependencies]
+bmo-app-mcp.workspace = true
+bmo-app-openapi.workspace = true
 bmo-arbiter-client = { path = "../client" }
 rmcp.workspace = true
 schemars.workspace = true

@@ -4,6 +4,7 @@
 
 use axum::Router;
 use axum::routing::get;
+use bmo_app_testing::{call_takes_the_address, call_takes_the_socket};
 use bmo_arbiter_client::ArbiterClient;
 use serde_json::Value;
 
@@ -34,49 +35,17 @@ async fn arbiter_client_says(base: &str) -> String {
   health.reason.expect("the answer named its road")
 }
 
+/// What each client of this address is answered with: the base's and the arbiter's.
+async fn every_client_says(base: String) -> Vec<String> {
+  vec![base_client_says(&base).await, arbiter_client_says(&base).await]
+}
+
 #[tokio::test]
 async fn a_call_to_a_unit_with_a_socket_beside_its_port_is_answered_on_that_socket() {
-  let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-  let base = format!("http://{}", listener.local_addr().unwrap());
-  let sockets = bmo_app_transport::beside(&listener);
-  let held = sockets.into_iter().next().expect("the socket beside the port");
-  // The road is answered by the listener, the path kept by its standing: the test serves on the
-  // one and clears the other when its own assertions have run.
-  let (on_socket, standing) = held.into_parts();
-  let over_address = tokio::spawn(async move { axum::serve(listener, road("address")).await });
-  let over_socket = tokio::spawn(async move { axum::serve(on_socket, road("socket")).await });
-
-  assert_eq!(
-    base_client_says(&base).await,
-    "socket",
-    "the base's client reached the unit by its socket"
-  );
-  assert_eq!(
-    arbiter_client_says(&base).await,
-    "socket",
-    "the published client reached the arbiter by its socket"
-  );
-
-  over_address.abort();
-  over_socket.abort();
-  drop(standing);
+  call_takes_the_socket(road, every_client_says).await;
 }
 
 #[tokio::test]
 async fn a_call_to_a_unit_with_no_socket_beside_its_port_is_answered_on_its_address() {
-  let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-  let base = format!("http://{}", listener.local_addr().unwrap());
-  if let Some(standing) = bmo_app_transport::path_for(&base) {
-    let _ = std::fs::remove_file(standing);
-  }
-  let over_address = tokio::spawn(async move { axum::serve(listener, road("address")).await });
-
-  assert_eq!(base_client_says(&base).await, "address", "with no socket the address carries the call");
-  assert_eq!(
-    arbiter_client_says(&base).await,
-    "address",
-    "with no socket the address carries the published client"
-  );
-
-  over_address.abort();
+  call_takes_the_address(road, every_client_says).await;
 }
