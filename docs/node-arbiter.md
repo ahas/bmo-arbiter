@@ -50,7 +50,8 @@ The owner's covenant for the card. Every rule below realises it, on each node an
   a request of its tier waits behind the requests ahead of it, however long they take (「One rank taking
   turns」). A demand the master holds for a service of the tier is one of those requests, standing in the
   line by the place the master hands the node (「Places of the master's demands」).
-- **The line is by tier, then by when the request each ticket stands for arrived** (「The hold」).
+- **The line is by tier, then by when the request each ticket stands for arrived** (「The hold」), a service
+  whose demand is granted on the card standing first in its tier (「Places of the master's demands」).
 - **Yielding is the fastest path back, never a pause:** what the occupant keeps on that card comes down
   whole and comes back when its turn comes again.
   - **An owner of units** — a lent card's rpc-server, a local hold's engine, an owner on its own control
