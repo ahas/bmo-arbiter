@@ -783,9 +783,10 @@ the pipeline holds them is decided at these points, in order. No measure of time
 3. **The node arbiter decides when the pipeline's turn passes.** The queue is ordered by rank and then by
    the arrival of the request each ticket stands for. The pipeline's turn is told to give way (`giveWay`,
    `giveWayFor`) only when a claim stands, when its turn rests, or when an occupant above it waits. To the
-   engine's ticket, of its own rank, it passes at its next request boundary, where `nextWaitedMs` answers
-   `"keep": false` because the engine's request stands ahead in line. How long the pipeline's turn has been
-   in use does not count (`docs/node-arbiter.md`, 「One rank taking turns」).
+   engine's ticket, of its own rank, where no demand holds the card for the pipeline, it passes at its next
+   request boundary, where `nextWaitedMs` answers `"keep": false` because the engine's request stands ahead in
+   line. How long the pipeline's turn has been in use does not count (`docs/node-arbiter.md`, 「One rank taking
+   turns」).
 4. **The pipeline lets go and gives its ticket back;** the engine's ticket is then granted, the node
    arbiter takes the lock once whoever holds it lets go and loads the units back, saying `RESTORED`. A card
    without the memory for them makes the restore fail with no room, and it is tried again every two seconds

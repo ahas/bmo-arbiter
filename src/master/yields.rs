@@ -63,8 +63,8 @@ impl Master {
         };
         // what makes it go down: a claim of a lower tier, a turn of a lower or the same tier in use, and a
         // request of either waiting that the card's free memory does not hold; kept down while any stands.
-        // A rest is not a use: the process it was stopped for comes back and waits for the lock, and the
-        // rest gives way to it (`docs/node-arbiter.md`, 「Resting」).
+        // A rest is not a use: the process it was stopped for comes back and waits for the lock, which a
+        // rest gives up as `docs/node-arbiter.md`, 「Resting」 says.
         let mut why: Option<Stop> = card
           .claim
           .as_ref()

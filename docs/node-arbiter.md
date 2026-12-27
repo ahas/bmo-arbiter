@@ -127,7 +127,8 @@ keeps its model on it until another asks for the card.
   tiers leave out stands at `2`, the desktop at `0`. Where the rules carry no tiers, the file's own order
   is the ranks.
 - **Occupants of one rank are never ended for each other.** Their tickets stand in line by the arrival of
-  the request each stands for, the other waiting with a `202` (「The hold」). The turn passes between them
+  the request each stands for, a seated service's first (「Places of the master's demands」), the other
+  waiting with a `202` (「The hold」). The turn passes between them
   at a request boundary (「One queue of requests」), when its holder rests, or when its holder gives it back
   (「One rank taking turns」).
 - **A claimant the rules stand first comes first on every node, whatever the file says.** It waits only
@@ -153,7 +154,8 @@ keeps its model on it until another asks for the card.
 
 ### One rank taking turns
 
-- **Occupants of one rank take the card in the order their requests arrived.** Each ticket stands in the
+- **Occupants of one rank take the card in the order their requests arrived,** a seated service before the
+  others (「Places of the master's demands」). Each ticket stands in the
   line by the arrival of the request it stands for (「One queue of requests」), and a turn passes to another
   occupant of its rank only at a point its holder reaches itself:
   - its request boundary, where the next request in line is the other occupant's, a place of the master's
@@ -341,7 +343,8 @@ sequenceDiagram
   ticket back as a `DELETE` would, the moment it sees it. No turn is then granted, and no other owner's
   units unloaded for it, on behalf of an asker that has left.
 - **The order of the line:** the ticket whose turn it is first, then by the occupants' ranks, which are
-  their tiers (「The occupants」), those of one rank together, then by who asked first, and the tickets
+  their tiers (「The occupants」), those of one rank together, then a seated service before the others
+  (「Places of the master's demands」), then by who asked first, and the tickets
   asking only to rest after all of them. A turn is given to the head only while no claim stands and no process holds the lock, and to
   one ticket at a time; a claimant's tickets are granted as 「Claimants」 says. A waiting place of the
   master's demands stands in the same order and holds back every ticket behind it (「Places of the master's
@@ -378,22 +381,22 @@ sequenceDiagram
   The held answer goes out the instant the turn is granted; past its time it says the ticket still waits,
   and the occupant asks again the same way.
 - **A holder whose turn gives way, or rests, does not poll either.** Its `GET` with `waitMs` is held open
-  until it is to give way — an occupant above it asking, any occupant asking while it rests, or a claim
-  beginning — and goes out that instant with `"giveWay": true`; past its time it is the plain answer, and
-  the holder asks again. A turn that neither gives way nor rests is answered at once.
+  until it is to give way — an occupant above it asking, an occupant its rest gives way to asking
+  (「Resting」), or a claim beginning — and goes out that instant with `"giveWay": true`; past its time it is the
+  plain answer, and the holder asks again. A turn that neither gives way nor rests is answered at once.
 - **A lock that frees with no `DELETE`** — a holder that died, one that asks for no turns — is found
   within a quarter of a second, and the held answers are woken then.
 
 ### One queue of requests
 
 - **The queue is one line of requests, not of processes.** Each occupant stands in it by the oldest
-  request it has waiting, placed by the occupants' order and then by that request's arrival, which its
-  ticket's `waitedMs` backdates.
+  request it has waiting, placed by the occupants' order, then whether it is seated (「Places of the master's
+  demands」), then that request's arrival, which its ticket's `waitedMs` backdates.
 - **A holder asks after every request it serves whether it carries on:** `GET
   /tickets/<id>?nextWaitedMs=<ms>`, `ms` being how long its next request has waited, is answered with
   `"keep": true` while that
   request would stand first in the queue — no waiting ticket of a higher occupant and none of its own rank
-  asked earlier (「One rank taking turns」) — and `"keep": false` otherwise.
+  ahead of it (「One rank taking turns」) — and `"keep": false` otherwise.
   - Kept, it serves the next request with its weights still on the card: the same occupant twice in a
     row pays no move.
   - Not kept, it lets go after the request in hand and asks for a new ticket with that next request's
@@ -416,14 +419,21 @@ sequenceDiagram
 - **A waiting place stands in the line** by its service's rank and its arrival, the node's clock less the
   wait it was handed with, as a ticket stands by its request's arrival. It is never given a turn: the
   master brings its service up, and that service takes the lock as it always does. While it stands:
-  - no ticket behind it is given a turn, and a ticket asking only to rest is given none at all;
+  - no ticket behind it is given a turn, and a ticket asking only to rest is given none unless its service
+    is seated;
   - a turn of its rank or below it in use is answered `"keep": false` where the place stands ahead of the
     turn's next request (「One queue of requests」), a turn that gives way gives way to a place above it,
-    and a resting turn gives way to any place (「Resting」);
+    and a resting turn gives way to any place (「Resting」), a seated service's turns excepted (below);
   - every ticket it holds back says so, `waitsFor` naming the services of the places ahead of it, which
     the master reads so that nothing it holds back makes that service yield.
 - **A place never holds back its own service:** a ticket of the service a place stands for is that
   demand's own work, and stands as if the place were not there.
+- **A service with a granted place is seated on the card,** since no waiting demand is granted over the one
+  it holds. While it is:
+  - no waiting place holds its tickets back, ends its turn's keep or makes its turn give way;
+  - it stands before the others of its rank in the line, whenever each asked;
+  - its resting turn gives way only to a ticket or a waiting process of a higher rank or of a seated
+    service, its own among them, and to a claim.
 - **A granted place holds back no turn.** It and a waiting place alike hold back a claimant's ticket asked
   after the place's demand, for as long as 「Claimants」 says.
 - **Shown** on the card as `places`, as last handed and not yet lapsed.
@@ -455,14 +465,16 @@ sequenceDiagram
   its ticket rested (`PATCH` with `"resting": true`) and keeps its turn and the lock, its weights where they are, so its next request
   pays no move onto the card. It takes them off only when the card is wanted by another: another occupant
   asking for it, a claim beginning, or the desktop taking it.
-- **A resting turn gives way to any occupant that asks,** above or below it in the order. The ranks order
+- **A resting turn gives way to any occupant that asks,** above or below it in the order, unless its service
+  is seated (「Places of the master's demands」). The ranks order
   those using the card and those waiting for it; a holder with nothing to serve keeps nobody waiting
   whatever its rank. Told so with `"giveWay": true` and `"giveWayFor"`, on the held-open ask it keeps while it
   rests (「Handing on」), it takes everything off the card, lets the lock go and gives the ticket back, and
   the occupant asking has the card as soon as that is done.
   - **A process waiting on the lock asks as a ticket does,** under the service it declares: a wrapper that
-    asks for no turn and waits for the lock is the occupant it names, and the rest gives way to it
-    (「The shared card lock」). A process that declares no service is not an occupant and is not named.
+    asks for no turn and waits for the lock is the occupant it names, and the rest gives way to it as to
+    that occupant's ticket (「The shared card lock」). A process that declares no service is not an occupant and
+    is not named.
   - **The card is one lock,** so an occupant asking for it never goes on beside a resting holder: what it
     asks for is the card's memory the resting weights stand in. An owner whose units the master unloads
     one at a time stays beside instead, by the rules' plan of the card's memory (`docs/placement.md`,
@@ -569,9 +581,9 @@ Each occupant chooses how it waits, inside the contract above:
     (`docs/placement.md`, 「Master and slaves」), so a reader of the node's state sees the graphs a use is
     told by;
   - **a turn that gives way** (「Giving way」), its `givesWayMs` 3 seconds (`CARD_LEND_GIVES_WAY_S`), since
-    its units unload with the engine waiting at its stage: to an occupant above it whenever one asks, and
-    to any occupant while it rests. It gives way by having its units unloaded, which the master does for
-    the ticket it gives way to (`docs/placement.md`, 「The engine's turn」);
+    its units unload with the engine waiting at its stage: to an occupant above it whenever one asks, and while
+    it rests to whom a resting turn gives way (「Resting」). It gives way by having its units unloaded, which the
+    master does for the ticket it gives way to (`docs/placement.md`, 「The engine's turn」);
   - **passed at its request boundary** to one of its rank whose request waits in line: once a ticket of
     its rank waits, the arbiter says `PASS <occupant>` on the hold, once for that turn. The head lets the
     request holding its slot finish, holds the requests after it, and says `QUIET` on every hold it keeps
@@ -585,8 +597,8 @@ Each occupant chooses how it waits, inside the contract above:
     says `QUEUED <position> <seconds>` on the hold while it waits, and loads the units back once the turn
     is the hold's, saying `RESTORED`. The ticket names the first of the hold's units still out and its
     size, so the master plans room for it by the rules (`docs/api.md`, 「Admission on a shared pool」).
-    The occupant holding the turn then gives way to it by its own rules: at once if it rests, at its
-    request boundary if it stands at the lend service's rank, never if it stands above.
+    The occupant holding the turn then gives way to it by its own rules: at once if it rests and gives way to
+    it, at its request boundary if it stands at the lend service's rank, never if it stands above.
   - **The seconds** count from the later of the request's arrival and its card's units going out, so a
     request held across a `PASS` stands behind the ticket the turn passed to.
   - **`UNWANT`** takes the ticket back where the units have not begun to come back; units already coming

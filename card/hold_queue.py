@@ -101,7 +101,7 @@ def handed_places(body: object) -> list[tuple[str, int, float, bool]]:
 
 class Turns:
     """The queue every occupant waits in for the card (docs/node-arbiter.md, 「The hold」). The head of the
-    queue, by the occupants' order and then by who asked first, is given its turn once no claim stands and
+    queue, by the occupants' order, then a service seated here, then by who asked first, is given its turn once no claim stands and
     nothing holds the lock; it then takes the lock itself and gives the ticket back once it has let go. No
     silence drops a ticket: it stands until it is given back, its asker is found gone, or its holder lets
     the lock go; a turn given stays its ticket's however long it goes untaken. How long a wait will be is
@@ -126,8 +126,9 @@ class Turns:
     The master's demands stand in the line by the places it hands (docs/node-arbiter.md, 「Places of the
     master's demands」): a waiting place is never granted, holds back every ticket behind it, ends a turn's
     keep and a rest as a waiting ticket would, and a claimant's ticket waits behind the places of demands
-    asked before it until they are gone or its claimant's bound passes. Places lapse once the master stops
-    handing them."""
+    asked before it until they are gone or its claimant's bound passes. A service with a granted place is
+    seated: no waiting place holds it back, it stands first of its rank, and its rest gives way only to a
+    higher rank, another seated service or a claim. Places lapse once the master stops handing them."""
 
     def __init__(self, occupants: Occupants, lock: Path, claimed: Callable[[], str | None],
                  holders: Callable[[Path, int], list[int]] | None = None, clock: Callable[[], float] = time.monotonic,
@@ -160,11 +161,11 @@ class Turns:
         self.places_at: float | None = None
 
     def _order(self) -> list[Ticket]:
-        """The queue in its order: the ticket whose turn it is first, then by the occupants' order, then by
-        who asked first, the tickets asked only to rest after every other."""
-        def where(ticket: Ticket) -> tuple[int, int, int, float]:
+        """The queue in its order: the ticket whose turn it is first, then by each one's place in line, the
+        tickets asked only to rest after every other."""
+        def where(ticket: Ticket) -> tuple[int, int, tuple[int, bool, float]]:
             return (0 if ticket.granted is not None else 1, 1 if ticket.rest and ticket.granted is None else 0,
-                    self._rank(ticket), ticket.asked)
+                    self._line(ticket.service, ticket.asked))
         return sorted(self.tickets.values(), key=where)
 
     def _tidy(self) -> None:
@@ -199,23 +200,34 @@ class Turns:
             return []
         return self.places
 
-    def _rank(self, asker: Ticket | Place) -> int:
-        """Where the asker stands in the occupants' order, one with no place there after every one that has."""
-        rank = self.occupants.rank(asker.service)
+    def _rank(self, service: str) -> int:
+        """Where the service stands in the occupants' order, one with no place there after every one that has."""
+        rank = self.occupants.rank(service)
         return len(self.occupants.order) + 1 if rank is None else rank
 
+    def _seated(self) -> set[str]:
+        """The services a demand of the master's holds the card for."""
+        return {place.service for place in self._live_places() if place.granted}
+
+    def _line(self, service: str, asked: float) -> tuple[int, bool, float]:
+        """Where a request stands in line: by its service's rank, a seated service first, then by arrival."""
+        return (self._rank(service), service not in self._seated(), asked)
+
     def _waiting_places(self, service: str) -> list[Place]:
-        """The waiting places of another service than this one with a place among the occupants, in line order."""
+        """The waiting places of another service than this one with a place among the occupants, in line order;
+        none for a seated service, whose demand no waiting one is granted over."""
+        if service in self._seated():
+            return []
         waiting = [place for place in self._live_places() if not place.granted and place.service != service
                    and self.occupants.rank(place.service) is not None]
-        return sorted(waiting, key=lambda place: (self._rank(place), place.asked))
+        return sorted(waiting, key=lambda place: self._line(place.service, place.asked))
 
     def _places_ahead(self, ticket: Ticket) -> list[Place]:
         """The waiting places a ticket stands behind: every one where it asks only to rest, else those ahead of
-        it by rank and arrival."""
-        mine = (self._rank(ticket), ticket.asked)
+        it in line."""
+        mine = self._line(ticket.service, ticket.asked)
         return [place for place in self._waiting_places(ticket.service)
-                if ticket.rest or (self._rank(place), place.asked) < mine]
+                if ticket.rest or self._line(place.service, place.asked) < mine]
 
     def _places_before(self, ticket: Ticket) -> list[Place]:
         """The places, waiting or granted, of demands of another service asked before the ticket: what a
@@ -284,15 +296,15 @@ class Turns:
 
     def _keeps(self, ticket: Ticket, next_waited_s: float) -> bool:
         """Whether a holder's next request still stands first in the queue: no claim stands, and no waiting
-        ticket of a higher occupant or of its own rank asked before that request (docs/node-arbiter.md, 「One
-        queue of requests」, 「One rank taking turns」). How long the turn has been in use does not count."""
+        ticket or place stands ahead of it in line (docs/node-arbiter.md, 「One queue of requests」, 「One rank
+        taking turns」). How long the turn has been in use does not count."""
         if ticket.granted is None or self.claimed() is not None:
             return False
-        mine = (self._rank(ticket), self.clock() - max(0.0, next_waited_s))
-        if any((self._rank(place), place.asked) < mine for place in self._waiting_places(ticket.service)):
+        mine = self._line(ticket.service, self.clock() - max(0.0, next_waited_s))
+        if any(self._line(place.service, place.asked) < mine for place in self._waiting_places(ticket.service)):
             return False
         waiting = [other for other in self._asking() if other is not ticket]
-        return all((self._rank(other), other.asked) >= mine for other in waiting)
+        return all(self._line(other.service, other.asked) >= mine for other in waiting)
 
     def _held_open(self, ticket: Ticket, wait_s: float, holding: bool = False,
                    gone: Callable[[], bool] | None = None) -> None:
@@ -329,9 +341,15 @@ class Turns:
         mine, theirs = self.occupants.rank(ticket.service), self.occupants.rank(other.service)
         return mine is not None and (theirs is None or mine < theirs)
 
+    def _rest_yields(self, holder: Ticket, service: str) -> bool:
+        """Whether a resting turn gives way to this service: any one, unless its holder is seated, then only a
+        seated one or one of a higher rank."""
+        seated = self._seated()
+        return holder.service not in seated or service in seated or self._rank(service) < self._rank(holder.service)
+
     def _give_way_for(self, ticket: Ticket) -> str | None:
         """Who a turn that gives way, or one resting, is to let go for: the claimant whose claim stands, else
-        for a resting turn the first occupant waiting for a request, whatever its rank, and for a turn that
+        for a resting turn the first occupant waiting for a request that it gives way to, and for a turn that
         gives way the highest occupant above it waiting; never one of its own rank in the middle of a request
         (docs/node-arbiter.md, 「One rank taking turns」). None where it keeps the card."""
         if ticket.granted is None or (ticket.gives_way_s is None and not ticket.resting):
@@ -339,11 +357,13 @@ class Turns:
         claimant = self.claimed()
         if claimant is not None:
             return claimant
-        waiting = [other for other in self._asking() if ticket.resting or self._above(other, ticket)]
+        waiting = [other for other in self._asking()
+                   if (self._rest_yields(ticket, other.service) if ticket.resting else self._above(other, ticket))]
         if waiting:
             return waiting[0].service
-        mine = self._rank(ticket)
-        places = [place for place in self._waiting_places(ticket.service) if ticket.resting or self._rank(place) < mine]
+        mine = self._rank(ticket.service)
+        places = [place for place in self._waiting_places(ticket.service)
+                  if ticket.resting or self._rank(place.service) < mine]
         if places:
             return places[0].service
         # A rest gives way to a process waiting for the lock too: a service that asks for no turn asks for
@@ -351,23 +371,29 @@ class Turns:
         if ticket.resting:
             for pid in self.waiters(self.lock, os.getpid()):
                 service = self.declared(pid)
-                if service is not None and service != ticket.service and self.occupants.rank(service) is not None:
+                if (service is not None and service != ticket.service and self.occupants.rank(service) is not None
+                        and self._rest_yields(ticket, service)):
                     return service
         return None
 
     def passes_to(self, ticket_id: int) -> str | None:
         """Who a turn in use is to pass to at its request boundary (docs/node-arbiter.md, 「One rank taking turns」,
         「Lending」): the first of its rank whose request waits in line, however short the turn has been in use;
-        None where it rests, a claim stands or none of its rank waits."""
+        None where it rests, a claim stands or none of its rank waits, a seated holder passing to a seated one
+        alone."""
         with self.guard:
             ticket = self.tickets.get(ticket_id)
             if ticket is None or ticket.granted is None or ticket.resting or self.claimed() is not None:
                 return None
-            alike = [(self._rank(other), other.asked, other.service) for other in self._asking()
-                     if other is not ticket and self._rank(other) == self._rank(ticket)]
-            alike += [(self._rank(place), place.asked, place.service) for place in self._waiting_places(ticket.service)
-                      if self._rank(place) == self._rank(ticket)]
-            return min(alike)[2] if alike else None
+            seated = self._seated()
+            rank = self._rank(ticket.service)
+            alike = [other for other in self._asking()
+                     if other is not ticket and self._rank(other.service) == rank
+                     and (ticket.service not in seated or other.service in seated)]
+            alike += [place for place in self._waiting_places(ticket.service) if self._rank(place.service) == rank]
+            if not alike:
+                return None
+            return min(alike, key=lambda one: self._line(one.service, one.asked)).service
 
     def _wait_s(self, ticket: Ticket, order: list[Ticket]) -> float:
         now = self.clock()
@@ -375,7 +401,7 @@ class Turns:
 
         def held_for(other: Ticket) -> float:
             # A turn that gives way to this ticket, or one resting, holds it up for as long as it takes to let go.
-            if other.granted is not None and other.resting:
+            if other.granted is not None and other.resting and self._rest_yields(other, ticket.service):
                 return other.gives_way_s if other.gives_way_s is not None else REST_GIVE_WAY_S
             if other.granted is not None and other.gives_way_s is not None and self._above(ticket, other):
                 return other.gives_way_s

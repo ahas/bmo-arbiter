@@ -1191,6 +1191,32 @@ async fn a_later_request_of_its_tier_never_passes_a_waiting_demand_whose_service
 }
 
 #[tokio::test]
+async fn a_card_is_handed_the_place_that_holds_it_and_the_one_that_waits_for_it_together() {
+  let services = vec![declared("painter", 2.0, YieldBy::Process), declared("voice", 2.0, YieldBy::Turn)];
+  let (mut master, stand, demands) =
+    demanding(&["a"], services, &[("painter", &["a"]), ("voice", &["a"])], &["voice a"]).await;
+  let speak = ask(&demands, "voice", None, None);
+  rounds(&mut master, 2).await;
+  assert_eq!(granted_on(&demands, speak), ["a"]);
+
+  let draw = ask(&demands, "painter", None, None);
+  rounds(&mut master, 2).await;
+  assert_eq!(demand(&demands, draw).reason.unwrap().code, DemandWait::InUse);
+  let handed = places_handed(&stand);
+  let hand = handed.last().unwrap();
+  let start = hand.find(r#"{"places":"#).unwrap();
+  let body: Value = serde_json::Deserializer::from_str(&hand[start..]).into_iter().next().unwrap().unwrap();
+  let mut places: Vec<(&str, bool)> = body["places"]
+    .as_array()
+    .unwrap()
+    .iter()
+    .map(|place| (place["serviceName"].as_str().unwrap(), place["granted"].as_bool().unwrap()))
+    .collect();
+  places.sort_unstable();
+  assert_eq!(places, [("painter", false), ("voice", true)]);
+}
+
+#[tokio::test]
 async fn a_claimants_ticket_held_behind_a_running_demand_takes_nothing_from_it_until_the_slave_admits_it() {
   let services = vec![declared("painter", 2.0, YieldBy::Process)];
   let (mut master, stand, demands) =

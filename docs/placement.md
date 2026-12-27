@@ -443,7 +443,8 @@ sequenceDiagram
   starting on a card; its pool's limit, naming the cards the pool uses; its ceiling, naming the cards the
   service uses; every card in use, naming the services using them; a claim or a ticket of a lower tier.
 - **A waiting demand stands in the line of the cards it waits on,** so a request that reaches one of those
-  nodes after it waits behind it, a turn of its tier passes to it at its holder's request boundary, and a
+  nodes after it waits behind it, a turn of its tier passes to it at its holder's request boundary unless
+  that holder's service holds a granted demand there, and a
   claimant's ticket asked after it waits for it for a bounded time (「A demand's place in a card's line」
   below).
 - **A lower tier still takes a card.** Where a claim or a ticket of a lower tier stops the service on a
@@ -508,7 +509,8 @@ sequenceDiagram
     there for it, or coming back there to it.
 - **What a waiting place does on the node:** no ticket behind it is given a turn, a turn of its tier in use
   is told at its next request boundary that the next request is not its own, a resting turn gives way to
-  it, and the slave says of every ticket it holds back that it waits behind it (`waitsFor`). The place is
+  it, and the slave says of every ticket it holds back that it waits behind it (`waitsFor`). None of this
+  reaches a service with a granted place on the card. The place is
   never given a turn itself: the master brings the demand's service up there, which takes the card as it
   always does, and the place becomes a granted one.
 - **What the master does with it:** a ticket that waits behind a demand of an occupant yielding by its

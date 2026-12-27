@@ -624,9 +624,12 @@ class PlacesTest(unittest.TestCase):
         self.now = 0.0
         self.claim: str | None = None
         self.held: list[int] = []
+        self.waiting: list[int] = []
+        self.declared: dict[int, str] = {}
         self.turns = hold_queue.Turns(self.occupants, Path(root) / ".gpu.lock", lambda: self.claim,
                                 holders=lambda lock, mine: self.held, clock=lambda: self.now,
-                                claim_holds=lambda: True, waiters=lambda lock, mine: [])
+                                claim_holds=lambda: True, waiters=lambda lock, mine: self.waiting,
+                                declared=lambda pid: self.declared.get(pid))
 
     def hand(self, *places: tuple[str, float, bool]) -> None:
         """Places handed as the master hands them: each service, how long its demand has waited, and whether
@@ -657,6 +660,80 @@ class PlacesTest(unittest.TestCase):
         self.now = 10.0 + hold_queue.PLACES_LAPSE_S + 1.0
         self.assertEqual(self.turns.state()["places"], [])
         self.assertTrue(self.turns.again(later["id"])["turn"])
+
+    def ranked(self, order: str) -> None:
+        self.occupants.path.write_text(order + "\n")
+        self.occupants.read()
+
+    def test_a_seated_service_keeps_the_card_from_a_waiting_demand_of_its_rank_and_takes_it_again_at_once(self) -> None:
+        holding = self.turns.ask("voice")
+        self.held = [99]
+        self.now = 10.0
+        self.hand(("voice", 9.0, True), ("painter", 5.0, False))
+        self.assertTrue(self.turns.again(holding["id"], next_waited_s=0.0)["keep"])
+        self.assertIsNone(self.turns.passes_to(holding["id"]))
+        self.assertFalse(self.turns.again(holding["id"], rest=True)["giveWay"])
+        self.turns.done(holding["id"])
+        self.held = []
+        back = self.turns.ask("voice")
+        self.assertEqual((back["turn"], back["waitsFor"]), (True, None))
+
+    def test_a_seated_service_stands_ahead_of_an_earlier_request_of_its_rank(self) -> None:
+        self.held = [99]
+        drawing = self.turns.ask("painter")
+        self.now = 5.0
+        speaking = self.turns.ask("voice")
+        self.hand(("voice", 0.0, True))
+        self.assertEqual([one["id"] for one in self.turns.state()["queue"]], [speaking["id"], drawing["id"]])
+        self.held = []
+        self.assertTrue(self.turns.again(speaking["id"])["turn"])
+        self.held = [99]
+        self.assertTrue(self.turns.again(speaking["id"], next_waited_s=0.0)["keep"])
+        self.assertIsNone(self.turns.passes_to(speaking["id"]))
+
+    def test_an_unseated_holder_lets_go_for_a_seated_service_of_its_rank_that_asked_later(self) -> None:
+        drawing = self.turns.ask("painter")
+        self.held = [99]
+        self.now = 5.0
+        self.turns.ask("voice")
+        self.hand(("voice", 0.0, True))
+        self.assertFalse(self.turns.again(drawing["id"], next_waited_s=5.0)["keep"])
+        self.assertEqual(self.turns.passes_to(drawing["id"]), "voice")
+
+    def test_a_seated_rest_gives_way_to_a_higher_rank_another_seated_service_and_a_claim_alone(self) -> None:
+        self.ranked("router voice=painter")
+        resting = self.turns.ask("voice")
+        self.held = [99]
+        self.hand(("voice", 0.0, True))
+        self.turns.again(resting["id"], rest=True)
+        drawing = self.turns.ask("painter")
+        self.declared[77] = "painter"
+        self.waiting = [77]
+        self.assertFalse(self.turns.again(resting["id"])["giveWay"])
+        self.hand(("voice", 0.0, True), ("painter", 0.0, True))
+        self.assertEqual(self.turns.again(resting["id"])["giveWayFor"], "painter")
+        self.turns.done(drawing["id"])
+        self.assertEqual(self.turns.again(resting["id"])["giveWayFor"], "painter")
+        self.waiting = []
+        self.hand(("voice", 0.0, True))
+        second = self.turns.ask("voice")
+        self.assertEqual(self.turns.again(resting["id"])["giveWayFor"], "voice")
+        self.turns.done(second["id"])
+        higher = self.turns.ask("router")
+        self.assertEqual(self.turns.again(resting["id"])["giveWayFor"], "router")
+        self.turns.done(higher["id"])
+        self.claim = "tester"
+        self.assertEqual(self.turns.again(resting["id"])["giveWayFor"], "tester")
+
+    def test_a_waiting_demand_of_a_higher_rank_waits_for_a_seated_service_until_it_is_no_longer_seated(self) -> None:
+        self.ranked("painter voice")
+        resting = self.turns.ask("voice")
+        self.held = [99]
+        self.hand(("voice", 0.0, True), ("painter", 0.0, False))
+        self.assertTrue(self.turns.again(resting["id"], next_waited_s=0.0)["keep"])
+        self.assertFalse(self.turns.again(resting["id"], rest=True)["giveWay"])
+        self.hand(("painter", 0.0, False))
+        self.assertEqual(self.turns.again(resting["id"])["giveWayFor"], "painter")
 
     def test_a_claimants_ticket_waits_behind_the_demands_before_it_for_its_bound_alone(self) -> None:
         self.now = 10.0
