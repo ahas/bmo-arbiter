@@ -246,6 +246,47 @@ class TurnsTest(TurnsFixture, unittest.TestCase):
         self.turns.done(voice["id"])
         self.assertEqual(self.turns.typical["voice"], 3.0)
 
+    def background(self, service: str) -> dict:
+        return self.turns.ask(service, gives_way_s=10.0, background=True)
+
+    def test_a_background_turn_gives_way_to_a_request_or_a_place_of_any_name(self) -> None:
+        running = self.background("desktop")
+        self.assertTrue(running["turn"] and running["background"])
+        self.assertIsNone(running["giveWayFor"])
+        request = self.turns.ask("router")
+        self.assertEqual(self.turns.again(running["id"])["giveWayFor"], "router")
+        self.assertEqual(request["waitMs"], 10000)
+        self.turns.done(request["id"])
+        self.turns.hand_places([("desktop", 1, 0.0, True)])
+        told = self.turns.again(running["id"], next_waited_s=0.0)
+        self.assertEqual((told["giveWayFor"], told["keep"]), ("desktop", False))
+        self.turns.done(running["id"])
+        self.assertEqual(self.turns.typical.get("desktop"), None)
+        self.assertFalse(self.background("desktop")["turn"])
+        self.assertTrue(self.turns.state()["busy"])
+
+    def test_a_background_ticket_that_came_first_never_ends_a_holders_keep(self) -> None:
+        holder = self.turns.ask("voice", gives_way_s=3.0)
+        self.background("desktop")
+        kept = self.turns.again(holder["id"], next_waited_s=0.0)
+        self.assertEqual((kept["keep"], kept["giveWay"]), (True, False))
+        request = self.turns.ask("router")
+        self.assertEqual([one["serviceName"] for one in self.turns.state()["queue"]], ["voice", "router", "desktop"])
+        self.turns.done(holder["id"])
+        self.assertTrue(self.turns.again(request["id"])["turn"])
+
+    def test_a_resting_turn_gives_way_to_a_background_ticket_unless_its_service_is_seated(self) -> None:
+        holder = self.turns.ask("voice")
+        self.turns.again(holder["id"], rest=True)
+        waiting = self.background("voice")
+        self.assertEqual(self.turns.again(holder["id"])["giveWayFor"], "voice")
+        self.turns.hand_places([("voice", 1, 0.0, True)])
+        self.assertFalse(self.turns.again(holder["id"])["giveWay"])
+        # A seated service's ticket to rest passes the background ticket its place holds back.
+        self.turns.done(holder["id"])
+        self.assertTrue(self.turns.ask("voice", rest=True)["turn"])
+        self.assertFalse(self.turns.again(waiting["id"])["turn"])
+
     def test_a_ticket_asked_only_to_rest_waits_behind_every_request_and_makes_nobody_give_way(self) -> None:
         router = self.turns.ask("router", gives_way_s=6.0)
         self.held = [99]
@@ -565,6 +606,11 @@ class TurnsTest(TurnsFixture, unittest.TestCase):
         status, _, body = call("POST", "/tickets", {"serviceName": "voice", "rest": True})
         self.assertEqual((status, self.turns.tickets[body["id"]].rest), (202, True))
         self.assertTrue(next(one for one in call("GET", "/card")[2]["queue"] if one["id"] == body["id"])["rest"])
+        for wrong in ({}, {"givesWayMs": 1, "rest": True}, {"givesWayMs": 1, "need": {"gpus": 1}}):
+            self.assertEqual(refused(call("POST", "/tickets", {"serviceName": "router", "background": True, **wrong})),
+                             (400, "bad-request"))
+        status, _, body = call("POST", "/tickets", {"serviceName": "router", "givesWayMs": 1, "background": True})
+        self.assertEqual((status, body["background"]), (202, True))
         self.assertEqual(refused(call("GET", f"/tickets/{body['id']}?waitMs=soon")), (400, "bad-request"))
         self.assertEqual(refused(call("GET", "/turns")), (404, "no-route"))
 

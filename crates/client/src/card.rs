@@ -235,6 +235,9 @@ pub struct Ticket {
   pub reference: Option<String>,
   /// It was asked only to rest on the card once it is free.
   pub rest: bool,
+  /// It is for work nobody waits for: it stands behind every request and gives its turn up to one.
+  #[serde(default)]
+  pub background: bool,
   /// Whether the turn carries on to the next request, where `nextWaitedMs` asked.
   pub keep: Option<bool>,
   /// While it waits behind places of the master's demands, the services they stand for.
@@ -284,6 +287,10 @@ pub struct TicketAsk {
   /// No request in hand: only to rest on the card once it is free.
   #[serde(default, skip_serializing_if = "Option::is_none")]
   pub rest: Option<bool>,
+  /// Work nobody waits for, such as a measurement: behind every request, its turn given up to one. Wants
+  /// `givesWayMs`, and neither `need` nor `rest`.
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub background: Option<bool>,
 }
 
 /// How a ticket is asked after.

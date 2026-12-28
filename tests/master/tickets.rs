@@ -586,6 +586,26 @@ async fn an_occupant_that_yields_by_its_process_goes_down_for_an_earlier_tier_an
 }
 
 #[tokio::test]
+async fn a_background_ticket_or_turn_of_any_tier_stops_no_process_yield_occupant() {
+  for tier in [1.0, 0.5] {
+    let mut queued = waiting(1, "trainer", None);
+    queued["background"] = json!(true);
+    let mut using = ticket(2, "trainer", true, None);
+    using["inUse"] = json!(true);
+    using["background"] = json!(true);
+    for queue in [json!([queued]), json!([using])] {
+      let (mut master, stand) = master(slave(1500.0, store_resident(), None, queue));
+      *stand.declared.lock().unwrap() =
+        vec![declared("translator", 1.0, YieldBy::Process), declared("trainer", tier, YieldBy::Turn)];
+      placed(&stand, &[("translator", &["a"]), ("trainer", &["a"])]);
+      master.discover().await;
+      rounds(&mut master, 2).await;
+      assert!(stand.adapted.lock().unwrap().is_empty());
+    }
+  }
+}
+
+#[tokio::test]
 async fn a_resting_turn_does_not_keep_a_process_yield_occupant_down() {
   let (mut master, stand) =
     master(slave(1500.0, store_resident(), None, json!([waiting(1, "voice", None)])));

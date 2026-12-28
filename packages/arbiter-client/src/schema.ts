@@ -974,6 +974,11 @@ export interface components {
         };
         /** @description A ticket for one turn on the card, as every route answers it. */
         Ticket: {
+            /**
+             * @description It is for work nobody waits for: it stands behind every request and gives its turn up to one.
+             * @default false
+             */
+            background: boolean;
             /** @description The claimant whose claim stands. */
             claimantName: string | null;
             /** @description It is told to let go. */
@@ -1017,6 +1022,11 @@ export interface components {
         };
         /** @description A ticket asked for. */
         TicketAsk: {
+            /**
+             * @description Work nobody waits for, such as a measurement: behind every request, its turn given up to one. Wants
+             *     `givesWayMs`, and neither `need` nor `rest`.
+             */
+            background?: boolean | null;
             /**
              * Format: int64
              * @description How long it takes to let go once told, more than zero; a turn asked without it holds to its end.

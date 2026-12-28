@@ -308,6 +308,19 @@ async fn an_engine_in_use_is_never_stopped_for_its_own_tier_and_a_lower_tier_tak
   assert!(adapted(&stand).is_empty());
   assert_eq!(demand(&demands, held).state, DemandState::Granted);
 
+  // The bench's background work, waiting or on the card, takes nothing from the demand.
+  let mut queued = waiting(2, "bench", None);
+  queued["background"] = json!(true);
+  let mut using = ticket(3, "bench", true, None);
+  using["inUse"] = json!(true);
+  using["background"] = json!(true);
+  for queue in [json!([queued]), json!([using])] {
+    *stand.answer.lock().unwrap() = slave(9000.0, store_resident(), None, queue);
+    rounds(&mut master, 2).await;
+    assert!(adapted(&stand).is_empty());
+    assert_eq!(demand(&demands, held).state, DemandState::Granted);
+  }
+
   // The bench's ticket, a lower tier, stops it; the demand is told who took its card.
   *stand.answer.lock().unwrap() = slave(9000.0, store_resident(), None, json!([waiting(2, "bench", None)]));
   rounds(&mut master, 1).await;

@@ -63,6 +63,7 @@ impl Master {
         };
         // what makes it go down: a claim of a lower tier, a turn of a lower or the same tier in use, and a
         // request of either waiting that the card's free memory does not hold; kept down while any stands.
+        // A background ticket gives way to whatever wants the card, so nothing goes down for one.
         // A rest is not a use: the process it was stopped for comes back and waits for the lock, which a
         // rest gives up as `docs/node-arbiter.md`, 「Resting」 says.
         let mut why: Option<Stop> = card
@@ -74,7 +75,7 @@ impl Master {
             kind: StopKind::Yield,
           });
         if why.is_none()
-          && let Some(turn) = card.turn.as_ref().filter(|turn| turn.service != service)
+          && let Some(turn) = card.turn.as_ref().filter(|turn| turn.service != service && !turn.background)
           && turn.in_use == Some(true)
           && let Some(kind) = stop_for(&turn.service)
         {
@@ -87,7 +88,7 @@ impl Master {
           why = card
             .queue
             .iter()
-            .filter(|ticket| ticket.service != service && !ticket.rest)
+            .filter(|ticket| ticket.service != service && !ticket.rest && !ticket.background)
             // a ticket the slave holds behind a demand of this service waits for it, never the other way
             .filter(|ticket| !ticket.waits_for.iter().any(|one| one == service))
             .filter(|ticket| stopped || ticket.vram_mib.is_none_or(|need| need.0 > room))

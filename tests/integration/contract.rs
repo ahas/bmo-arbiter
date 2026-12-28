@@ -465,6 +465,13 @@ async fn a_demand_is_granted_waits_in_line_while_its_card_is_in_use_and_is_given
   let (status, still) =
     world.asked(Method::GET, &format!("/demands/{second_id}?waitMs=300"), None, None).await;
   assert!(began.elapsed() >= Duration::from_millis(300), "{:?}", began.elapsed());
+  // The reason comes with the round that judges the demand, which may outlast the read.
+  let until = std::time::Instant::now() + Duration::from_secs(30);
+  let (mut status, mut still) = (status, still);
+  while still["reason"].is_null() && std::time::Instant::now() < until {
+    (status, still) =
+      world.asked(Method::GET, &format!("/demands/{second_id}?waitMs=300"), None, None).await;
+  }
   assert_eq!(
     (status, still["state"].as_str(), still["reason"]["code"].as_str()),
     (200, Some("waiting"), Some("in-use"))

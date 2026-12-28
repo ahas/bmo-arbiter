@@ -250,6 +250,75 @@ class TurnClientTest(TurnsFixture, unittest.TestCase):
         self.assertEqual(clock.now, 11.0)
 
 
+class BackgroundCommandTest(TurnsFixture, unittest.TestCase):
+    """`turn.py --background` against the queue's own API: its command is ended for a request."""
+
+    # The command ignores SIGTERM, or leaves a child behind that does; the one that ignores it says its pid.
+    IGNORING = (
+        "import os, signal, sys, time\n"
+        "signal.signal(signal.SIGTERM, signal.SIG_IGN)\n"
+        "open(sys.argv[1], 'w').write(str(os.getpid()))\n"
+        "time.sleep(60)\n"
+    )
+    LEAVING = (
+        "import os, signal, sys, time\n"
+        "if os.fork():\n"
+        "    time.sleep(60)\n"
+        "signal.signal(signal.SIGTERM, signal.SIG_IGN)\n"
+        "open(sys.argv[1], 'w').write(str(os.getpid()))\n"
+        "time.sleep(60)\n"
+    )
+
+    def assert_let_go(self, lock: Path, pid: int) -> None:
+        def gone() -> bool:
+            try:
+                return Path(f"/proc/{pid}/stat").read_text().rpartition(")")[2].split()[0] == "Z"
+            except FileNotFoundError:
+                return True
+
+        until(self, gone, "a process of the command is left")
+        fd = turn.try_lock(lock)
+        self.assertIsNotNone(fd, "the lock is still held")
+        os.close(fd)
+
+    def test_a_request_ends_a_command_that_does_not_end_itself_and_the_turn_is_let_go(self) -> None:
+        self.enterContext(patch.object(turn, "LET_GO_S", 0.3))
+        self.enterContext(patch.object(turn, "AGAIN_S", 0.02))
+        server = serve(self, hold_api.turns_handler(self.turns))
+        for command in (self.IGNORING, self.LEAVING):
+            with self.subTest(command=command):
+                folder = temp_folder(self)
+                up, lock = folder / "up", folder / "lock"
+                client = turn.TurnClient("voice", port=server.server_address[1], gives_way_s=10.0, background=True)
+                asked: list = []
+
+                def ask_once_up() -> None:
+                    until(self, lambda: up.exists() and up.read_text(), "the command did not start", 20)
+                    asked.append(self.turns.ask("router"))
+
+                asking = threading.Thread(target=ask_once_up)
+                asking.start()
+                code = turn.run_giving_way([sys.executable, "-c", command, str(up)], turn.GivingTurn(client, lock))
+                asking.join(10)
+                self.assertEqual(code, turn.GAVE_WAY)
+                self.assert_let_go(lock, int(up.read_text()))
+                self.assertEqual([one.service for one in self.turns.tickets.values()], ["router"])
+                self.turns.done(asked[0]["id"])
+
+    def test_the_command_line_exits_4_once_a_request_wants_the_card(self) -> None:
+        server = serve(self, hold_api.turns_handler(self.turns))
+        folder = temp_folder(self)
+        env = {**os.environ, "CARD_TURN_PORT": str(server.server_address[1])}
+        process = subprocess.Popen([sys.executable, str(HERE / "turn.py"), "--service", "voice", "--lock",
+                                    str(folder / "lock"), "--background", "--", sys.executable, "-c",
+                                    "import sys, time; open(sys.argv[1], 'w').write('up'); time.sleep(60)",
+                                    str(folder / "up")], env=env)
+        self.addCleanup(lambda: process.poll() is None and process.kill())
+        until(self, (folder / "up").exists, "the command did not start", 20)
+        self.turns.ask("router")
+        self.assertEqual(process.wait(timeout=20), turn.GAVE_WAY)
+
+
 class TurnCommandTest(unittest.TestCase):
     """`turn.py` run as a command, against a node whose arbiter does not answer: a stop it is sent reaches the
     command once and is waited out, and an interrupt meant for the command is left to it."""
@@ -270,6 +339,15 @@ class TurnCommandTest(unittest.TestCase):
     # A command that leaves SIGTERM to its default, so a stop ends it by the signal.
     UNCAUGHT = (
         "import sys, time\n"
+        "open(sys.argv[1], 'w').write('up')\n"
+        "while True:\n"
+        "    time.sleep(0.02)\n"
+    )
+
+    # A command that ends with 5 on an interrupt.
+    UNCAUGHT_INTERRUPT = (
+        "import signal, sys, time\n"
+        "signal.signal(signal.SIGINT, lambda *_: sys.exit(5))\n"
         "open(sys.argv[1], 'w').write('up')\n"
         "while True:\n"
         "    time.sleep(0.02)\n"
@@ -341,6 +419,12 @@ class TurnCommandTest(unittest.TestCase):
             process.send_signal(signal.SIGTERM)
             self.assertEqual(process.wait(timeout=20), 7)
             self.assertFalse(state.exists())
+
+    def test_an_interrupt_is_passed_on_to_a_background_commands_group(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            process = self.run_turn(Path(tmp), "--background", command=self.UNCAUGHT_INTERRUPT)
+            process.send_signal(signal.SIGINT)
+            self.assertEqual(process.wait(timeout=20), 5)
 
     def test_an_interrupt_is_left_to_the_command(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

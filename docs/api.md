@@ -388,10 +388,10 @@ answered `404` `no-route`.
   | `tiers` | each occupant's tier as the node's part of the rules carries it, by name; empty where it carries none |
   | `claim?` | the claim standing: `claimantName`, `claimedAt?` |
   | `lockHeldBy` | the pids holding the card lock |
-  | `busy` | a claim stands, a request or a waiting place waits, a turn is in use, or the lock is held by anyone but a resting turn |
+  | `busy` | a claim stands, a request, a background ticket or a waiting place waits, a turn is in use, or the lock is held by anyone but a resting turn |
   | `queue` | every ticket, in line order, as `GET /tickets/{ticketId}` answers it |
   | `places` | the places of the master's demands as last handed and not yet lapsed, each as 「Places」 hands it |
-  | `typicalHoldMs` | by service, how long its turns have held the card in use |
+  | `typicalHoldMs` | by service, how long its turns have held the card in use, background turns left out |
   | `units` | every card unit, as `GET /card-units` gives them |
   | `device?` | the card as the driver says it: `name`, `totalMiB`, `usedMiB`, `freeMiB`, `utilizationPercent?` (the card's use, 0 to 100, null where the driver gives no rate), and `processes?`, each `pid`, `name`, `serviceName?`, `usedMiB`, null where the driver gives no count per process |
   | `stage` | the lent owner's door: `waiting`, `waitingMs`, `graphs`, `waits`, `waitedMs` |
@@ -406,8 +406,10 @@ A ticket is a place in the node's queue for one turn on the card (`docs/node-arb
 - **`POST /tickets`** with `serviceName`, and optionally `need?` (`gpus?`, `vramMiB?`, `unitName?`; the
   unit the master places by the rules, the rest shown and weighing nothing), `ref?` (a reference such as a
   task id; shown), `givesWayMs?` (how long it takes to let go once told, more than zero), `waitedMs?` (how
-  long the request it stands for has waited), `waitMs?` (how long to hold the answer open) and `rest?`
-  (`true`: no request in hand, only to rest on the card once it is free).
+  long the request it stands for has waited), `waitMs?` (how long to hold the answer open), `rest?`
+  (`true`: no request in hand, only to rest on the card once it is free) and `background?` (`true`: work
+  nobody waits for, with `givesWayMs` and neither `need` nor `rest`; `docs/node-arbiter.md`,
+  「Background tickets」).
   - `201` with the ticket where its turn is given, `202` with the ticket and its place in line where it
     waits, with a `Retry-After` header of `waitMs` in whole seconds rounded up, at least 1.
   - `400` `bad-request`: a body that does not name a service, or a field of the wrong kind. `422`
@@ -423,7 +425,8 @@ A ticket is a place in the node's queue for one turn on the card (`docs/node-arb
   `resting`, `giveWay` (told to let go), `giveWayFor?` (the occupant or claimant it lets go for),
   `position?` and `waitMs?` (its place in line and how long it is counted to wait, while it waits),
   `claimantName?` (the claimant whose claim stands), `waitedMs` (how long it has stood, backdated by the
-  `waitedMs` it was asked with), `need?`, `ref?`, `rest`, `keep?` (the answer to `nextWaitedMs`) and
+  `waitedMs` it was asked with), `need?`, `ref?`, `rest`, `background`, `keep?` (the answer to
+  `nextWaitedMs`) and
   `waitsFor?` (while it waits behind places of the master's demands, the services they stand for; null
   otherwise).
 - **Its id** is a positive signed 64-bit integer, each larger than the last the node arbiter gave and never
@@ -514,7 +517,8 @@ it.
   `keep`, `rest`, `give_back`, `state`), `hold` (the turn waited for and the lock taken), `GivingTurn` (a
   turn that gives way), `quiet` (wait until the card stands unasked) and `ArbiterFault` (an answer from a
   live arbiter that is not a ticket), or runs it as a command:
-  `python turn.py --service <name> [--lock <path>] [--state <file>] -- <command> [<argument> …]`, which
+  `python turn.py --service <name> [--lock <path>] [--state <file> | --background] -- <command> [<argument> …]`,
+  which
   holds a turn and the lock around the command and exits with its code, or `3` where the service has no
   place on the node; a command ended by a signal has `turn.py` end by the same signal, once the lock is let
   go and the ticket given back, so a unit stopped with `SIGTERM` reads as stopped and not as failed. A fault the arbiter answers with is said on standard error and waited out: the command
@@ -524,6 +528,10 @@ it.
   and `SIGHUP`, which a terminal sends to the command as well, are left to the command. A unit that runs
   it sends its stop to it alone (systemd's `KillMode=mixed`), the rest of the unit killed only once
   `turn.py` has ended.
+- **Background work:** with `--background` the ticket is a background one that gives way in ten seconds,
+  and the command runs in a process group of its own, `SIGINT` and `SIGHUP` passed on to it. Once the turn
+  is to give way the group is sent `SIGTERM`, and `SIGKILL` where any of it is left ten seconds later; the
+  lock and the ticket are then let go and `turn.py` exits `4`, and its caller asks again.
 - **Lending the card while the command runs:** with `--state <file>`, `SIGUSR1` lets the lock go and gives
   the ticket back, and `SIGUSR2` asks for a ticket again, waits for the turn as at the start and takes the
   lock back on the same descriptor the command shares. They are done one after another, and the file reads

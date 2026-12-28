@@ -301,7 +301,8 @@ sequenceDiagram
 - **What makes it yield,** read at every round on each node it is placed on: a claim standing there whose
   claimant's tier is lower than the occupant's, or a ticket there, waiting or holding the turn, for a
   request of an occupant of a lower tier or of the same tier, the server having stood there before the
-  request. A ticket that names the card memory it needs (`need.vramMiB`) makes it yield only where the
+  request. A background ticket or turn never makes it yield (`docs/node-arbiter.md`,
+  「Background tickets」). A ticket that names the card memory it needs (`need.vramMiB`) makes it yield only where the
   card's free memory, less its group's `reserve_mib`, does not hold that much; a waiting ticket of a
   service at its ceiling makes it yield only where that service uses the card already (「A service's
   ceiling」); and a waiting ticket the slave says waits behind a demand of the occupant's own (`waitsFor`,

@@ -2257,6 +2257,11 @@
       "Ticket": {
         "description": "A ticket for one turn on the card, as every route answers it.",
         "properties": {
+          "background": {
+            "default": false,
+            "description": "It is for work nobody waits for: it stands behind every request and gives its turn up to one.",
+            "type": "boolean"
+          },
           "claimantName": {
             "description": "The claimant whose claim stands.",
             "type": [
@@ -2368,6 +2373,7 @@
           "need",
           "ref",
           "rest",
+          "background",
           "keep",
           "waitsFor"
         ],
@@ -2376,6 +2382,13 @@
       "TicketAsk": {
         "description": "A ticket asked for.",
         "properties": {
+          "background": {
+            "description": "Work nobody waits for, such as a measurement: behind every request, its turn given up to one. Wants\n`givesWayMs`, and neither `need` nor `rest`.",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
           "givesWayMs": {
             "description": "How long it takes to let go once told, more than zero; a turn asked without it holds to its end.",
             "format": "int64",

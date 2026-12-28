@@ -50,6 +50,8 @@ pub struct TicketView {
   pub vram_mib: Option<Num>,
   /// Asked only to rest on the card once it is free, standing for no request.
   pub rest: bool,
+  /// Asked for work nobody waits for, so no occupant yields to it.
+  pub background: bool,
   /// A turn's: whether it is in use, and the service it gives way to now, if any.
   pub in_use: Option<bool>,
   pub gives_way_to: Option<String>,
@@ -68,6 +70,8 @@ pub struct Turn {
   pub in_use: Option<bool>,
   /// The service the turn gives way to now, where it does.
   pub gives_way_to: Option<String>,
+  /// Whether the turn is for work nobody waits for.
+  pub background: bool,
 }
 
 impl Turn {
@@ -169,6 +173,7 @@ pub fn card_from(card: &Card, node: &str) -> CardView {
         unit: need.and_then(|need| need.unit_name.clone()),
         vram_mib: need.and_then(|need| need.vram_mib).map(|mib| Num(mib as f64)),
         rest: ticket.rest,
+        background: ticket.background,
         in_use: Some(ticket.in_use),
         gives_way_to: ticket.give_way.then(|| ticket.give_way_for.clone()).flatten(),
         waits_for: ticket.waits_for.clone().unwrap_or_default(),
@@ -182,6 +187,7 @@ pub fn card_from(card: &Card, node: &str) -> CardView {
     waited_ms: holder.waited_ms,
     in_use: holder.in_use,
     gives_way_to: holder.gives_way_to.clone(),
+    background: holder.background,
   });
   let device = card.device.as_ref();
   CardView {

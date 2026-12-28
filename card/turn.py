@@ -15,7 +15,7 @@ node keeps a queue: the occupant asks again and never takes the lock outside it 
 
 Run as a command, it holds a turn and the lock around another command:
 
-    python turn.py --service <name> [--lock ~/.gpu.lock] [--state <file>] -- <command> [<argument> …]
+    python turn.py --service <name> [--lock ~/.gpu.lock] [--state <file> | --background] -- <command> [<argument> …]
 
 While the command runs, a SIGTERM is passed on to it and waited out, so a stop reaches the command once and
 its own way of ending runs to the end; SIGINT and SIGHUP, which a terminal sends to the command as well,
@@ -23,6 +23,11 @@ are left to the command. With `--state <file>`, the card is lent while the comma
 lets the lock and the ticket go, SIGUSR2 asks for a turn again and takes the lock back, and the file says
 `held` or `lent` once each is done, and is removed once the command has ended. It ends as the command ended:
 with its code, or, where a signal ended the command, by the same signal once the lock and the ticket are let go.
+
+With `--background` the command is work nobody waits for, a measurement or a test (docs/node-arbiter.md,
+「Background tickets」). It runs in a process group of its own, a SIGINT and a SIGHUP passed on to the group.
+Once its turn is to give way the group is sent a SIGTERM, and a SIGKILL where any of it is left ten seconds
+later; the lock and the ticket are then let go and `turn.py` exits 4, so its caller asks for a turn again.
 
 An occupant that can let go of the card in the middle of its work holds a turn that gives way instead
 (docs/node-arbiter.md, 「Giving way」): `GivingTurn` asks for it with the seconds letting go takes, watches its
@@ -59,6 +64,10 @@ HOLD_OPEN_S = 20.0
 # How long a waiter pauses before asking again where an answer came back early with no turn: an arbiter
 # that holds no answer open, or a lock taken in the moment between by a process that asks for no turns.
 AGAIN_S = 0.5
+# How long a background command has to end once its turn is to give way, which its ticket says.
+LET_GO_S = 10.0
+# The exit code of a background command ended to give its turn up.
+GAVE_WAY = 4
 
 
 class ArbiterFault(Exception):
@@ -85,14 +94,17 @@ class Answer:
 
 class TurnClient:
     """One occupant's ticket at the node's arbiter, kept across asks and given back after the lock. With
-    `gives_way_s` its turns give way, the seconds being how long letting go takes it."""
+    `gives_way_s` its turns give way, the seconds being how long letting go takes it. A `background` ticket is
+    for work nobody waits for, and needs `gives_way_s`."""
 
-    def __init__(self, service: str, port: int = PORT, gives_way_s: float | None = None) -> None:
+    def __init__(self, service: str, port: int = PORT, gives_way_s: float | None = None,
+                 background: bool = False) -> None:
         self.service = service
         self.root = f"http://127.0.0.1:{port}"
         self.base = f"{self.root}/tickets"
         self.ticket: int | None = None
         self.gives_way_s = gives_way_s
+        self.background = background
 
     def _call(self, method: str, url: str, body: dict | None = None) -> tuple[int, dict] | None:
         """One call of the arbiter, waiting for its answer; None where nothing answers at its address: the
@@ -137,6 +149,8 @@ class TurnClient:
                 asked["waitedMs"] = round(waited_s * 1000)
             if rest:
                 asked["rest"] = True
+            if self.background:
+                asked["background"] = True
             if held_s > 0:
                 asked["waitMs"] = round(held_s * 1000)
             answered = self._call("POST", self.base, asked)
@@ -293,8 +307,8 @@ class GivingTurn:
         self._asked: str | None = None
         self._stop = threading.Event()
 
-    def take(self, said=None) -> None:
-        self.fd = hold(self.client, self.lock, said=said)
+    def take(self, said=None, report: Callable[[str], None] | None = None) -> None:
+        self.fd = hold(self.client, self.lock, said=said, report=report)
         self._asked = None
         # Each turn is watched by a thread of its own that ends with it: one still holding its ask open as
         # the turn is let go hears its ticket is gone and says nothing to the next turn.
@@ -367,13 +381,16 @@ def main() -> int:
     parser = argparse.ArgumentParser(description="hold a turn for the card and its lock around a command")
     parser.add_argument("--service", required=True)
     parser.add_argument("--lock", default=str(Path.home() / ".gpu.lock"))
-    parser.add_argument("--state", help="lend the card on SIGUSR1 and take it back on SIGUSR2, writing held or lent here")
+    card = parser.add_mutually_exclusive_group()
+    card.add_argument("--state", help="lend the card on SIGUSR1 and take it back on SIGUSR2, writing held or lent here")
+    card.add_argument("--background", action="store_true",
+                      help=f"work nobody waits for: end the command and exit {GAVE_WAY} once a request wants the card")
     parser.add_argument("command", nargs=argparse.REMAINDER)
     args = parser.parse_args()
     command = args.command[1:] if args.command[:1] == ["--"] else args.command
     if not command:
         parser.error("a command goes after --")
-    client = TurnClient(args.service)
+    client = TurnClient(args.service, gives_way_s=LET_GO_S if args.background else None, background=args.background)
     shown: list[int | None] = [None]
 
     def said(answered: Answer) -> None:
@@ -385,6 +402,8 @@ def main() -> int:
         print(f"turn: {fault}; the turn is still waited for in the queue", file=sys.stderr, flush=True)
 
     try:
+        if args.background:
+            return run_giving_way(command, GivingTurn(client, Path(args.lock)), said, report)
         fd = hold(client, Path(args.lock), said=said, report=report)
     except PermissionError as refused:
         print(f"turn: {refused}", file=sys.stderr, flush=True)
@@ -397,6 +416,17 @@ def main() -> int:
             lending.state.unlink(missing_ok=True)
         os.close(fd)
         client.give_back()
+
+
+def run_giving_way(command: list[str], turn: GivingTurn, said=None,
+                   report: Callable[[str], None] | None = None) -> int:
+    """The command run on a turn that gives way, ended where the turn is to be given up; its exit code, or
+    GAVE_WAY."""
+    turn.take(said=said, report=report)
+    try:
+        return run_passing_stop(command, turn.fd, asked_for=turn.asked_for)
+    finally:
+        turn.let_go()
 
 
 class Lending:
@@ -434,9 +464,12 @@ class Lending:
             self.write()
 
 
-def run_passing_stop(command: list[str], fd: int, lending: Lending | None = None) -> int:
+def run_passing_stop(command: list[str], fd: int, lending: Lending | None = None,
+                     asked_for: Callable[[], str | None] | None = None) -> int:
     """The command run to its end with the lock's descriptor, a SIGTERM to this process passed on to it once it
-    runs, the card lent and taken back on SIGUSR1 and SIGUSR2 where `lending` stands, and its exit code."""
+    runs, the card lent and taken back on SIGUSR1 and SIGUSR2 where `lending` stands, and its exit code. With
+    `asked_for` the command runs in a process group of its own, which is ended once `asked_for` names who
+    wants the card, and GAVE_WAY is answered."""
     running: list[subprocess.Popen] = []
     asked: list[int] = []
 
@@ -446,22 +479,62 @@ def run_passing_stop(command: list[str], fd: int, lending: Lending | None = None
         else:
             asked.append(signum)
 
+    def pass_to_group(signum, frame) -> None:
+        signal_group(running[0].pid, signum)
+
     # A caught signal goes back to its default in the command as it starts; one ignored would stay ignored
     # there, so SIGINT and SIGHUP are ignored here only once it runs.
     kept = {signal.SIGTERM: signal.signal(signal.SIGTERM, pass_on)}
     try:
         # The lock rides the command's own descriptor too, so it goes with the command's last process.
-        with subprocess.Popen(command, pass_fds=(fd,)) as process:
+        own_group = None if asked_for is None else 0
+        with subprocess.Popen(command, pass_fds=(fd,), process_group=own_group) as process:
             running.append(process)
-            kept.update((signum, signal.signal(signum, signal.SIG_IGN)) for signum in (signal.SIGINT, signal.SIGHUP))
+            # A terminal signals the command itself in this process's group, and no group of the command's own.
+            on_terminal = signal.SIG_IGN if asked_for is None else pass_to_group
+            kept.update((signum, signal.signal(signum, on_terminal)) for signum in (signal.SIGINT, signal.SIGHUP))
             if lending is not None:
                 kept.update((signum, signal.signal(signum, lending.ask)) for signum in (signal.SIGUSR1, signal.SIGUSR2))
             for signum in asked:
                 process.send_signal(signum)
-            return process.wait()
+            if asked_for is None:
+                return process.wait()
+            return wait_or_give_way(process, asked_for)
     finally:
         for signum, disposition in kept.items():
             signal.signal(signum, disposition)
+
+
+def wait_or_give_way(process: subprocess.Popen, asked_for: Callable[[], str | None]) -> int:
+    """The command's exit code, or GAVE_WAY once its process group is ended because `asked_for` names who
+    wants the card."""
+    while True:
+        try:
+            return process.wait(AGAIN_S)
+        except subprocess.TimeoutExpired:
+            wanted_by = asked_for()
+        if wanted_by is not None and process.poll() is None:
+            break
+    print(f"turn: the card is wanted by {wanted_by}; ending the command", file=sys.stderr, flush=True)
+    signal_group(process.pid, signal.SIGTERM)
+    deadline = time.monotonic() + LET_GO_S
+    # The group, not its leader: a child that outlives the command may still hold memory on the card.
+    while process.poll() is None or signal_group(process.pid, 0):
+        if time.monotonic() >= deadline:
+            signal_group(process.pid, signal.SIGKILL)
+            process.wait()
+            break
+        time.sleep(0.05)
+    return GAVE_WAY
+
+
+def signal_group(group: int, signum: int) -> bool:
+    """A signal sent to a process group; False where none of it is left."""
+    try:
+        os.killpg(group, signum)
+    except ProcessLookupError:
+        return False
+    return True
 
 
 def end_as(code: int) -> int:

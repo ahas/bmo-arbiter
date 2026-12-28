@@ -498,6 +498,20 @@ sequenceDiagram
   the card; a ticket behind it waits its `givesWayMs`, or one second; and the card reads as not `busy`
   while it rests, so an occupant waiting for a quiet card is not held off by it.
 
+### Background tickets
+
+- **A background ticket is for work nobody waits for,** a measurement or a test: asked with `background`
+  and `givesWayMs`, and with neither `need` nor `rest`.
+- **It stands behind every ticket asked for a request** and before one asked only to rest, whatever its
+  rank, and is given no turn while any place stands, waiting or granted, its own service's among them.
+- **It holds nobody back:** it ends no holder's keep and takes no turn in use. A resting turn gives way to
+  it while no place stands, so a seated service's rest never does.
+- **Its turn gives way to every ticket asked for a request and to every place,** whatever their rank or
+  name, so work measuring under a service's own name lets that service's request through.
+- **Its use is left out of how long its service typically holds the card,** and the card reads `busy`
+  while it holds or waits for a turn.
+- **The master makes no service yield to it,** and it takes no card from a demand.
+
 ### Who waits how
 
 Each occupant chooses how it waits, inside the contract above:

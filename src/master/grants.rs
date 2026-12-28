@@ -225,7 +225,8 @@ impl Master {
   }
 
   /// The claim or the ticket of an occupant of a lower tier than `tier` that holds the node's card from
-  /// `service`, named: a ticket the slave holds behind a demand of that service holds nothing from it.
+  /// `service`, named: a ticket the slave holds behind a demand of that service holds nothing from it, nor
+  /// does a background one, which gives way to it.
   fn held_by(&self, rules: &Rules, service: &str, tier: f64, node: &str) -> Option<String> {
     let card = self.nodes.get(node)?.cards.first()?;
     card
@@ -237,7 +238,7 @@ impl Master {
         card
           .turn
           .as_ref()
-          .filter(|turn| rules.tier_of(&turn.service) < tier)
+          .filter(|turn| !turn.background && rules.tier_of(&turn.service) < tier)
           .map(|turn| turn.service.clone())
       })
       .or_else(|| {
@@ -245,7 +246,7 @@ impl Master {
           .queue
           .iter()
           .filter(|ticket| !ticket.waits_for.iter().any(|one| one == service))
-          .find(|ticket| !ticket.rest && rules.tier_of(&ticket.service) < tier)
+          .find(|ticket| !ticket.rest && !ticket.background && rules.tier_of(&ticket.service) < tier)
           .map(|ticket| ticket.service.clone())
       })
   }

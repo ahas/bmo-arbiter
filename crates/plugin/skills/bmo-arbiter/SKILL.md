@@ -30,6 +30,15 @@ reaches both, one tool for each route, so a harness can take its turn on a card 
 5. Once everything of yours is off the card, `arbiter_ticket_return` with `{ "ticketId": <id> }`. The next
    in line has the card at once.
 
+## Measuring and testing
+
+Work nobody waits for, a measurement or a test, takes its turn as background work, under the measured
+service's own name on a node where that service stands. It goes behind every request and gives the card up
+to one. Cut it into short pieces that can each be run again, and run each on the node as
+`python3 ~/bmo-card/turn.py --service <service> --background -- <command>`. Exit code `4` means the piece was
+ended to give the card up: run it again. By the tools, add `background: true` and `givesWayMs` to
+`arbiter_ticket_take`, and let go as soon as `giveWay` is true.
+
 A process that puts something on the card also takes the card lock the node names (`~/.gpu.lock` unless
 the node says otherwise) once its turn is given, and names its service in `BMO_CARD_SERVICE`; the
 arbiter's `docs/node-arbiter.md` states the whole contract.
