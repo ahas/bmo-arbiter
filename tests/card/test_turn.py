@@ -23,6 +23,21 @@ import hold_queue  # noqa: E402
 import turn  # noqa: E402
 
 
+def end_turn(process: subprocess.Popen) -> None:
+    """A `turn.py` still running ended with its command, which would otherwise live on holding the suite's
+    output open."""
+    if process.poll() is not None:
+        return
+    commands = Path(f"/proc/{process.pid}/task/{process.pid}/children").read_text().split()
+    process.kill()
+    process.wait()
+    for command in commands:
+        try:
+            os.kill(int(command), signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+
+
 class TurnClientTest(TurnsFixture, unittest.TestCase):
     """`turn.py`'s client against the queue's own API, and against a node whose arbiter does not answer it."""
 
@@ -313,7 +328,7 @@ class BackgroundCommandTest(TurnsFixture, unittest.TestCase):
                                     str(folder / "lock"), "--background", "--", sys.executable, "-c",
                                     "import sys, time; open(sys.argv[1], 'w').write('up'); time.sleep(60)",
                                     str(folder / "up")], env=env)
-        self.addCleanup(lambda: process.poll() is None and process.kill())
+        self.addCleanup(end_turn, process)
         until(self, (folder / "up").exists, "the command did not start", 20)
         self.turns.ask("router")
         self.assertEqual(process.wait(timeout=20), turn.GAVE_WAY)
@@ -358,7 +373,7 @@ class TurnCommandTest(unittest.TestCase):
         process = subprocess.Popen([sys.executable, str(HERE / "turn.py"), "--service", "tester", "--lock",
                                     str(folder / "lock"), *extra, "--", sys.executable, "-c", command,
                                     str(folder / "up"), str(folder / "heard")], env=env)
-        self.addCleanup(lambda: process.poll() is None and process.kill())
+        self.addCleanup(end_turn, process)
         deadline = time.monotonic() + 20
         while not (folder / "up").exists():
             self.assertLess(time.monotonic(), deadline, "the command did not start")
@@ -419,6 +434,26 @@ class TurnCommandTest(unittest.TestCase):
             process.send_signal(signal.SIGTERM)
             self.assertEqual(process.wait(timeout=20), 7)
             self.assertFalse(state.exists())
+
+    def test_a_stop_that_does_not_break_the_wait_still_reaches_the_command(self) -> None:
+        # A signal another thread handles only sets its flag, as one that lands between Python's look for
+        # signals and its wait does: nothing interrupts a wait with no bound.
+        with tempfile.TemporaryDirectory() as tmp:
+            up, heard = Path(tmp) / "up", Path(tmp) / "heard"
+
+            def stop_once_up() -> None:
+                until(self, up.exists, "the command did not start", 20)
+                signal.pthread_kill(threading.get_ident(), signal.SIGTERM)
+
+            # The command ends itself where the stop never reaches it, so a failure leaves nothing behind.
+            command = "import signal\nsignal.alarm(10)\n" + self.COMMAND
+            fd = os.open(Path(tmp) / "lock", os.O_RDWR | os.O_CREAT)
+            self.addCleanup(os.close, fd)
+            stopping = threading.Thread(target=stop_once_up)
+            stopping.start()
+            code = turn.run_passing_stop([sys.executable, "-c", command, str(up), str(heard)], fd)
+            stopping.join(10)
+            self.assertEqual(code, 7)
 
     def test_an_interrupt_is_passed_on_to_a_background_commands_group(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

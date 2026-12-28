@@ -497,22 +497,21 @@ def run_passing_stop(command: list[str], fd: int, lending: Lending | None = None
                 kept.update((signum, signal.signal(signum, lending.ask)) for signum in (signal.SIGUSR1, signal.SIGUSR2))
             for signum in asked:
                 process.send_signal(signum)
-            if asked_for is None:
-                return process.wait()
             return wait_or_give_way(process, asked_for)
     finally:
         for signum, disposition in kept.items():
             signal.signal(signum, disposition)
 
 
-def wait_or_give_way(process: subprocess.Popen, asked_for: Callable[[], str | None]) -> int:
+def wait_or_give_way(process: subprocess.Popen, asked_for: Callable[[], str | None] | None = None) -> int:
     """The command's exit code, or GAVE_WAY once its process group is ended because `asked_for` names who
-    wants the card."""
+    wants the card. The wait is bounded: a signal that lands just before a wait with no bound only sets its
+    flag, and its handler would not run until the command ended."""
     while True:
         try:
             return process.wait(AGAIN_S)
         except subprocess.TimeoutExpired:
-            wanted_by = asked_for()
+            wanted_by = None if asked_for is None else asked_for()
         if wanted_by is not None and process.poll() is None:
             break
     print(f"turn: the card is wanted by {wanted_by}; ending the command", file=sys.stderr, flush=True)
