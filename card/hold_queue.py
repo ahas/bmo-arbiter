@@ -422,11 +422,13 @@ class Turns:
 
         def held_for(other: Ticket) -> float:
             # A turn that gives way to this ticket, or one resting, holds it up for as long as it takes to let go.
-            if other.granted is not None and other.background and not ticket.background:
+            if other.granted is not None and other.background and not ticket.background and not ticket.rest:
                 return other.gives_way_s
-            if other.granted is not None and other.resting and self._rest_yields(other, ticket.service):
+            if other.granted is not None and other.resting and (
+                    not self._live_places() if ticket.background else self._rest_yields(other, ticket.service)):
                 return other.gives_way_s if other.gives_way_s is not None else REST_GIVE_WAY_S
-            if other.granted is not None and other.gives_way_s is not None and self._above(ticket, other):
+            if (other.granted is not None and other.gives_way_s is not None and not ticket.background
+                    and self._above(ticket, other)):
                 return other.gives_way_s
             return max(0.0, self.typical.get(other.service, DEFAULT_HOLD_S) - (now - other.granted if other.granted else 0.0))
         wait = sum(held_for(other) for other in ahead)

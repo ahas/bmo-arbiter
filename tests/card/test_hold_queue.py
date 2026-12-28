@@ -267,7 +267,8 @@ class TurnsTest(TurnsFixture, unittest.TestCase):
 
     def test_a_background_ticket_that_came_first_never_ends_a_holders_keep(self) -> None:
         holder = self.turns.ask("voice", gives_way_s=3.0)
-        self.background("desktop")
+        # It is above the holder, which gives way to no background ticket: the wait is a whole hold.
+        self.assertEqual(self.background("desktop")["waitMs"], 10000)
         kept = self.turns.again(holder["id"], next_waited_s=0.0)
         self.assertEqual((kept["keep"], kept["giveWay"]), (True, False))
         request = self.turns.ask("router")
