@@ -26,9 +26,9 @@ with its code, or, where a signal ended the command, by the same signal once the
 
 With `--background` the command is work nobody waits for, a measurement or a test (docs/node-arbiter.md,
 「Background tickets」). It runs in a session and process group of its own, a SIGINT and a SIGHUP passed on to the
-group.
-Once its turn is to give way the group is sent a SIGTERM, and a SIGKILL where any of it is left ten seconds
-later; the lock and the ticket are then let go and `turn.py` exits 4, so its caller asks for a turn again.
+group. Once its turn is to give way the group is sent a SIGTERM, and a SIGKILL where any of it is left ten
+seconds later; the lock and the ticket are then let go and `turn.py` exits 4, so its caller asks for a turn
+again.
 
 An occupant that can let go of the card in the middle of its work holds a turn that gives way instead
 (docs/node-arbiter.md, 「Giving way」): `GivingTurn` asks for it with the seconds letting go takes, watches its
@@ -471,8 +471,8 @@ def run_passing_stop(command: list[str], fd: int, lending: Lending | None = None
                      asked_for: Callable[[], str | None] | None = None) -> int:
     """The command run to its end with the lock's descriptor, a SIGTERM to this process passed on to it once it
     runs, the card lent and taken back on SIGUSR1 and SIGUSR2 where `lending` stands, and its exit code. With
-    `asked_for` the command runs in a session and process group of its own, the group ended once `asked_for` names who
-    wants the card, and GAVE_WAY is answered."""
+    `asked_for` the command runs in a session and process group of its own, the group ended once `asked_for`
+    names who wants the card, and GAVE_WAY is answered."""
     running: list[subprocess.Popen] = []
     asked: list[int] = []
 
