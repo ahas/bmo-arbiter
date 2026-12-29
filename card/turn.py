@@ -15,7 +15,7 @@ node keeps a queue: the occupant asks again and never takes the lock outside it 
 
 Run as a command, it holds a turn and the lock around another command:
 
-    python turn.py --service <name> [--lock ~/.gpu.lock] [--state <file> | --background] -- <command> [<argument> …]
+    python3 turn.py --service <name> [--lock ~/.gpu.lock] [--state <file> | --background] -- <command> [<argument> …]
 
 While the command runs, a SIGTERM is passed on to it and waited out, so a stop reaches the command once and
 its own way of ending runs to the end; SIGINT and SIGHUP, which a terminal sends to the command as well,

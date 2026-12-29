@@ -659,8 +659,7 @@ no service's own install runs it.
   `claims.py`, `hold_api.py`, `desktop.py`, `units.py`, `turn.py`, its pinned `pyproject.toml`, its `VERSION`
   and its own venv on uv's Python 3.12; NVML's binding is its one dependency. The venv is the arbiter's:
   `turn.py` also runs on the node's default Python, 3.10 or newer. Its dump store and the control sockets of
-  its units' owners lie in
-  `~/.local/share/bmo-card/`.
+  its units' owners lie in `~/.local/share/bmo-card/`.
 - **The unit,** `bmo-card.service`, a systemd user unit that restarts on any exit, starts with
   `default.target` and reads both settings files. Linger is on for the account, so it stands after a
   reboot with nobody logged in. Under WSL the driver's libraries are found where WSL keeps them. A stop

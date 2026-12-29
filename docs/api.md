@@ -517,7 +517,7 @@ it.
   `keep`, `rest`, `give_back`, `state`), `hold` (the turn waited for and the lock taken), `GivingTurn` (a
   turn that gives way), `quiet` (wait until the card stands unasked) and `ArbiterFault` (an answer from a
   live arbiter that is not a ticket), or runs it as a command:
-  `python turn.py --service <name> [--lock <path>] [--state <file> | --background] -- <command> [<argument> …]`,
+  `python3 turn.py --service <name> [--lock <path>] [--state <file> | --background] -- <command> [<argument> …]`,
   which
   holds a turn and the lock around the command and exits with its code, or `3` where the service has no
   place on the node; a command ended by a signal has `turn.py` end by the same signal, once the lock is let
