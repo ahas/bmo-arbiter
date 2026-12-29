@@ -25,7 +25,8 @@ lets the lock and the ticket go, SIGUSR2 asks for a turn again and takes the loc
 with its code, or, where a signal ended the command, by the same signal once the lock and the ticket are let go.
 
 With `--background` the command is work nobody waits for, a measurement or a test (docs/node-arbiter.md,
-「Background tickets」). It runs in a process group of its own, a SIGINT and a SIGHUP passed on to the group.
+「Background tickets」). It runs in a session and process group of its own, a SIGINT and a SIGHUP passed on to the
+group.
 Once its turn is to give way the group is sent a SIGTERM, and a SIGKILL where any of it is left ten seconds
 later; the lock and the ticket are then let go and `turn.py` exits 4, so its caller asks for a turn again.
 
@@ -307,14 +308,16 @@ class GivingTurn:
         self._asked: str | None = None
         self._stop = threading.Event()
 
-    def take(self, said=None, report: Callable[[str], None] | None = None) -> None:
-        self.fd = hold(self.client, self.lock, said=said, report=report)
+    def take(self, said=None, report: Callable[[str], None] | None = None) -> int:
+        """The turn and the lock waited for; the lock's descriptor."""
+        fd = self.fd = hold(self.client, self.lock, said=said, report=report)
         self._asked = None
         # Each turn is watched by a thread of its own that ends with it: one still holding its ask open as
         # the turn is let go hears its ticket is gone and says nothing to the next turn.
         self._stop = threading.Event()
         if self.client.ticket is not None:
             threading.Thread(target=self._watching, args=(self.client.ticket, self._stop), daemon=True).start()
+        return fd
 
     def _watching(self, ticket: int, stop: threading.Event) -> None:
         while not stop.is_set() and self._asked is None:
@@ -422,9 +425,9 @@ def run_giving_way(command: list[str], turn: GivingTurn, said=None,
                    report: Callable[[str], None] | None = None) -> int:
     """The command run on a turn that gives way, ended where the turn is to be given up; its exit code, or
     GAVE_WAY."""
-    turn.take(said=said, report=report)
+    fd = turn.take(said=said, report=report)
     try:
-        return run_passing_stop(command, turn.fd, asked_for=turn.asked_for)
+        return run_passing_stop(command, fd, asked_for=turn.asked_for)
     finally:
         turn.let_go()
 
@@ -468,7 +471,7 @@ def run_passing_stop(command: list[str], fd: int, lending: Lending | None = None
                      asked_for: Callable[[], str | None] | None = None) -> int:
     """The command run to its end with the lock's descriptor, a SIGTERM to this process passed on to it once it
     runs, the card lent and taken back on SIGUSR1 and SIGUSR2 where `lending` stands, and its exit code. With
-    `asked_for` the command runs in a process group of its own, which is ended once `asked_for` names who
+    `asked_for` the command runs in a session and process group of its own, the group ended once `asked_for` names who
     wants the card, and GAVE_WAY is answered."""
     running: list[subprocess.Popen] = []
     asked: list[int] = []
@@ -487,8 +490,7 @@ def run_passing_stop(command: list[str], fd: int, lending: Lending | None = None
     kept = {signal.SIGTERM: signal.signal(signal.SIGTERM, pass_on)}
     try:
         # The lock rides the command's own descriptor too, so it goes with the command's last process.
-        own_group = None if asked_for is None else 0
-        with subprocess.Popen(command, pass_fds=(fd,), process_group=own_group) as process:
+        with subprocess.Popen(command, pass_fds=(fd,), start_new_session=asked_for is not None) as process:
             running.append(process)
             # A terminal signals the command itself in this process's group, and no group of the command's own.
             on_terminal = signal.SIG_IGN if asked_for is None else pass_to_group

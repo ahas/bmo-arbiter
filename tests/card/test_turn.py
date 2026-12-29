@@ -16,7 +16,7 @@ from http.server import BaseHTTPRequestHandler
 from pathlib import Path
 from unittest.mock import patch
 
-from fixtures import HERE, Clock, TurnsFixture, serve, temp_folder, unanswering_port, until
+from fixtures import HERE, Clock, TurnsFixture, oldest_python, serve, temp_folder, unanswering_port, until
 
 import hold_api  # noqa: E402
 import hold_queue  # noqa: E402
@@ -324,7 +324,7 @@ class BackgroundCommandTest(TurnsFixture, unittest.TestCase):
         server = serve(self, hold_api.turns_handler(self.turns))
         folder = temp_folder(self)
         env = {**os.environ, "CARD_TURN_PORT": str(server.server_address[1])}
-        process = subprocess.Popen([sys.executable, str(HERE / "turn.py"), "--service", "voice", "--lock",
+        process = subprocess.Popen([oldest_python(self), str(HERE / "turn.py"), "--service", "voice", "--lock",
                                     str(folder / "lock"), "--background", "--", sys.executable, "-c",
                                     "import sys, time; open(sys.argv[1], 'w').write('up'); time.sleep(60)",
                                     str(folder / "up")], env=env)
@@ -370,7 +370,7 @@ class TurnCommandTest(unittest.TestCase):
 
     def run_turn(self, folder: Path, *extra: str, command: str = COMMAND) -> subprocess.Popen:
         env = {**os.environ, "CARD_TURN_PORT": str(unanswering_port(self))}
-        process = subprocess.Popen([sys.executable, str(HERE / "turn.py"), "--service", "tester", "--lock",
+        process = subprocess.Popen([oldest_python(self), str(HERE / "turn.py"), "--service", "tester", "--lock",
                                     str(folder / "lock"), *extra, "--", sys.executable, "-c", command,
                                     str(folder / "up"), str(folder / "heard")], env=env)
         self.addCleanup(end_turn, process)
@@ -460,6 +460,11 @@ class TurnCommandTest(unittest.TestCase):
             process = self.run_turn(Path(tmp), "--background", command=self.UNCAUGHT_INTERRUPT)
             process.send_signal(signal.SIGINT)
             self.assertEqual(process.wait(timeout=20), 5)
+
+    def test_turn_uses_nothing_newer_than_the_oldest_python(self) -> None:
+        checked = subprocess.run([oldest_python(self), "-m", "mypy", "--python-version", "3.10", "--check-untyped-defs",
+                                  "--cache-dir=/dev/null", str(HERE / "turn.py")], capture_output=True, text=True)
+        self.assertEqual(checked.returncode, 0, checked.stdout + checked.stderr)
 
     def test_an_interrupt_is_left_to_the_command(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

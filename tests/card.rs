@@ -1,6 +1,7 @@
 //! The node arbiter's own tests (docs/node-arbiter.md, 「The checks」), the Python unit tests under
 //! `tests/card/`, run on the system's Python by this Cargo test, so one `cargo test` runs every test of the
-//! repository. Their output is shown where any fails.
+//! repository. The tests that run `turn.py` as a command, and its type check, use the Python 3.10 of
+//! `tests/.venv`, which the testbed's setup makes. Their output is shown where any fails.
 
 use crate::support;
 

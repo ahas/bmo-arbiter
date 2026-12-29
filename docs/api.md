@@ -513,7 +513,7 @@ it.
 ### The turn client
 
 - **`~/bmo-card/turn.py`** on every node the arbiter stands on, installed with it and updated by every
-  install. An occupant in a process of its own imports its `TurnClient` (a ticket asked for and after,
+  install, run by the node's default `python3`, 3.10 or newer. An occupant in a process of its own imports its `TurnClient` (a ticket asked for and after,
   `keep`, `rest`, `give_back`, `state`), `hold` (the turn waited for and the lock taken), `GivingTurn` (a
   turn that gives way), `quiet` (wait until the card stands unasked) and `ArbiterFault` (an answer from a
   live arbiter that is not a ticket), or runs it as a command:
@@ -529,7 +529,7 @@ it.
   it sends its stop to it alone (systemd's `KillMode=mixed`), the rest of the unit killed only once
   `turn.py` has ended.
 - **Background work:** with `--background` the ticket is a background one that gives way in ten seconds,
-  and the command runs in a process group of its own, `SIGINT` and `SIGHUP` passed on to it. Once the turn
+  and the command runs in a session and process group of its own, `SIGINT` and `SIGHUP` passed on to it. Once the turn
   is to give way the group is sent `SIGTERM`, and `SIGKILL` where any of it is left ten seconds later; the
   lock and the ticket are then let go and `turn.py` exits `4`, and its caller asks again.
 - **Lending the card while the command runs:** with `--state <file>`, `SIGUSR1` lets the lock go and gives

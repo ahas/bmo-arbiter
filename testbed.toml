@@ -5,10 +5,14 @@ name = "bmo-arbiter"
 # The Cargo package, and the TypeScript client in `packages/arbiter-client`, a project of its own whose own
 # `check` script is its check (`docs/api.md`, 「The clients and the harness plugin」). Every test is a test
 # of the one Cargo package: the node arbiter's Python tests under `tests/card/` are run by a Cargo test of
-# their own, so the suite gathers them with the rest.
+# their own, so the suite gathers them with the rest. `tests/.venv` is Python 3.10, the oldest a node's default
+# Python `card/turn.py` runs on, with the type checker that holds it to that version.
 [test]
 languages = ["cargo", "bun"]
-setup = ["bun install --cwd packages/arbiter-client --frozen-lockfile"]
+setup = [
+  "bun install --cwd packages/arbiter-client --frozen-lockfile",
+  "uv venv --quiet --allow-existing --managed-python --python 3.10 tests/.venv && uv pip install --quiet --python tests/.venv/bin/python mypy==2.5.0",
+]
 
 [tools]
 # The arbiter's own hosted tool, checked by the command its tool.toml names.

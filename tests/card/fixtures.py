@@ -18,6 +18,9 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parents[2] / "card"
 sys.path.insert(0, str(HERE))
 
+# The oldest Python `turn.py` runs on, made by the testbed's setup (testbed.toml).
+OLDEST_PYTHON = HERE.parent / "tests" / ".venv" / "bin" / "python"
+
 # The test's own folder is named `card` too, so the arbiter's own file is loaded under a name of its own.
 _spec = importlib.util.spec_from_file_location("card_arbiter", HERE / "card.py")
 card = importlib.util.module_from_spec(_spec)
@@ -30,9 +33,14 @@ import occupants as occupants_mod  # noqa: E402
 import units  # noqa: E402
 
 # Claimants as the rules declare them; none is known to the arbiter by its name.
-# Claimants as the rules declare them; none is known to the arbiter by its name.
 TESTER = units.Claimant("tester", containers="tester-", ram_free_bytes=None)
 BATCH = units.Claimant("batch", first=False, tickets=False, ram_free_bytes=8 << 30)
+
+
+def oldest_python(test: unittest.TestCase) -> str:
+    if not OLDEST_PYTHON.exists():
+        test.fail(f"{OLDEST_PYTHON} is missing; `bmo-testbed setup` makes it")
+    return str(OLDEST_PYTHON)
 
 
 def unanswering_port(test: unittest.TestCase) -> int:

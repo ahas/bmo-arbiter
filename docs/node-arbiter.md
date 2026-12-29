@@ -657,7 +657,9 @@ no service's own install runs it.
 
 - **Where it stands:** `~/bmo-card` in the node's account, holding `card.py`, `occupants.py`, `hold_queue.py`,
   `claims.py`, `hold_api.py`, `desktop.py`, `units.py`, `turn.py`, its pinned `pyproject.toml`, its `VERSION`
-  and its own venv on uv's Python 3.12; NVML's binding is its one dependency. Its dump store and the control sockets of its units' owners lie in
+  and its own venv on uv's Python 3.12; NVML's binding is its one dependency. The venv is the arbiter's:
+  `turn.py` also runs on the node's default Python, 3.10 or newer. Its dump store and the control sockets of
+  its units' owners lie in
   `~/.local/share/bmo-card/`.
 - **The unit,** `bmo-card.service`, a systemd user unit that restarts on any exit, starts with
   `default.target` and reads both settings files. Linger is on for the account, so it stands after a
@@ -706,6 +708,7 @@ node:
 ## The checks
 
 - `python3 -m unittest discover -s tests/card` on the system Python, which `cargo test` runs as one of its
-  tests.
+  tests. The tests that run `turn.py` as a command, and its type check, use the Python 3.10 of `tests/.venv`,
+  which the testbed's setup makes.
 - On a node: `systemctl --user status bmo-card` stands active, the journal's first line names the lock
   and the rules kept there, and `curl -s http://127.0.0.1:7439/card` there answers the card.

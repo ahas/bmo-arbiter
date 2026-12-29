@@ -16,6 +16,11 @@ program = "bun"
 what = "Builds the console bundle at every release, runs the TypeScript client's check, and on a machine that builds from source a service's adapter whose command begins with bun and the jake hub's console a hub node is reached through, which an artifact runs on the Bun it carries; the Bun runtime from https://bun.sh."
 
 [[needs]]
+build = true
+program = "uv"
+what = "Makes the Python 3.10 environment the turn client's tests run in, on a machine that builds from source; uv from https://docs.astral.sh/uv/."
+
+[[needs]]
 program = "ssh"
 what = "Runs the master's commands on an ssh node, the node arbiter's install among them; the openssh-client package."
 
