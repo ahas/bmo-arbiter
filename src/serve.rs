@@ -287,6 +287,8 @@ struct App {
   demands: Arc<Demands>,
   /// The master's store of the units' descriptions.
   descriptions: Arc<PathBuf>,
+  /// Held while a description is written, so two writes of one never share its `.partial`.
+  describing: Arc<tokio::sync::Mutex<()>>,
   admission: Admission,
   /// The machines' list, none where it cannot be asked.
   machines: Option<NodeRegistry>,
@@ -625,10 +627,18 @@ async fn describe(State(app): State<App>, Named(service): Named<String>, body: B
     Err(refusal) => return refusal.into_response(),
   };
   let path = app.descriptions.join(format!("{service}.json"));
-  let replaced = path.exists();
   let text = serde_json::to_string_pretty(&described).expect("a description serializes");
-  match write_whole(&path, &text) {
-    Ok(()) => answered(if replaced { StatusCode::OK } else { StatusCode::CREATED }, &described),
+  // The write keeps the lock to its end, even where the call is cut before it.
+  let writing = app.describing.clone().lock_owned().await;
+  let written = tokio::task::spawn_blocking(move || {
+    let _writing = writing;
+    let replaced = path.exists();
+    write_whole(&path, &text).map(|()| replaced)
+  })
+  .await
+  .unwrap_or_else(|fault| Err(fault.to_string()));
+  match written {
+    Ok(replaced) => answered(if replaced { StatusCode::OK } else { StatusCode::CREATED }, &described),
     Err(fault) => refused(ErrorCode::Failed, format!("the description was not written: {fault}")),
   }
 }
@@ -873,6 +883,7 @@ async fn stand(
     requests,
     demands: demands.clone(),
     descriptions,
+    describing: Arc::default(),
     admission: Admission::new(settings.token.as_deref(), settings.account.clone(), designed),
     machines: settings.machines.clone(),
     stopping: stopping.clone(),

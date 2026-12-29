@@ -175,7 +175,10 @@ impl Hands for LiveHands {
       let hash = carry_rules(&shell, &part)
         .await
         .map_err(|fault| format!("the rules were not written: {fault}"))?;
-      log_push(&self.data_root, node, &hash);
+      let (data_root, pushed, written) = (self.data_root.clone(), node.to_owned(), hash.clone());
+      tokio::task::spawn_blocking(move || log_push(&data_root, &pushed, &written))
+        .await
+        .map_err(|fault| format!("the push was not logged: {fault}"))?;
       say(format!("{node}: rules {hash}"));
       Ok(())
     })

@@ -694,11 +694,12 @@ impl Placer {
     read_whole(&self.state_file)
   }
 
-  fn save_state(&self, placements: &Placements) -> Result<(), String> {
-    write_whole(
-      &self.state_file,
-      &serde_json::to_string_pretty(placements).expect("placements serialize"),
-    )?;
+  async fn save_state(&self, placements: &Placements) -> Result<(), String> {
+    write_apart(
+      self.state_file.clone(),
+      serde_json::to_string_pretty(placements).expect("placements serialize"),
+    )
+    .await?;
     self.show(placements);
     Ok(())
   }
@@ -709,12 +710,14 @@ impl Placer {
     read_whole(&self.journal_file)
   }
 
-  fn save_journal(&self, journal: &Journal) -> Result<(), String> {
-    write_whole(&self.journal_file, &serde_json::to_string_pretty(journal).expect("journal serializes"))
+  async fn save_journal(&self, journal: &Journal) -> Result<(), String> {
+    let text = serde_json::to_string_pretty(journal).expect("journal serializes");
+    write_apart(self.journal_file.clone(), text).await
   }
 
-  fn clear_journal(&self) {
-    let _ = std::fs::remove_file(&self.journal_file);
+  async fn clear_journal(&self) {
+    let file = self.journal_file.clone();
+    let _ = tokio::task::spawn_blocking(move || std::fs::remove_file(file)).await;
   }
 
   /// The services as the state API shows them.
@@ -812,7 +815,7 @@ impl Placer {
         format!("{service}'s placement is unsettled: {why}; a place settles it"),
       );
     }
-    self.save_state(&placements)?;
+    self.save_state(&placements).await?;
     Ok(placements)
   }
 
@@ -895,7 +898,7 @@ impl Placer {
     say(text.clone());
     self.tell(Some(&journal.node), "request-undone", text);
     self.undo(&journal, say).await;
-    self.clear_journal();
+    self.clear_journal().await;
   }
 
   async fn undo(&self, journal: &Journal, say: &Say) {
@@ -917,7 +920,7 @@ impl Placer {
           }
         }
         Step::Placement => {
-          if let Err(fault) = self.save_state(&journal.before) {
+          if let Err(fault) = self.save_state(&journal.before).await {
             say(format!("the placement was not put back: {fault}"));
           }
         }
@@ -942,9 +945,9 @@ impl Placer {
   }
 
   /// One step journaled before it runs.
-  fn begin(&self, journal: &mut Journal, step: Step, say: &Say) -> Result<(), Stopped> {
+  async fn begin(&self, journal: &mut Journal, step: Step, say: &Say) -> Result<(), Stopped> {
     journal.done.push(step);
-    self.save_journal(journal).map_err(|why| Stopped {
+    self.save_journal(journal).await.map_err(|why| Stopped {
       step: Some(step),
       why,
     })?;
@@ -956,7 +959,7 @@ impl Placer {
   async fn finish_with_undo(&self, journal: &Journal, stopped: Stopped, say: &Say) -> Stopped {
     say(format!("{stopped}; undoing"));
     self.undo(journal, say).await;
-    self.clear_journal();
+    self.clear_journal().await;
     stopped
   }
 
@@ -1064,7 +1067,7 @@ impl Placer {
         .map_err(|why| refuse(format!("{one}: the occupants were not read: {why}")))?;
       journal.occupants.insert(one.clone(), standing);
     }
-    self.save_journal(&journal).map_err(refuse)?;
+    self.save_journal(&journal).await.map_err(refuse)?;
 
     match self.place_steps(&declaration, &mut journal, &after, &list, say).await {
       Ok(()) => {}
@@ -1073,10 +1076,10 @@ impl Placer {
 
     let mut standing = after.clone();
     if declaration.spread == Spread::One && !old.is_empty() {
-      self.begin(&mut journal, Step::Narrowed, say)?;
+      self.begin(&mut journal, Step::Narrowed, say).await?;
       let mut narrowed = after.clone();
       narrowed.services.insert(service.to_owned(), vec![node.to_owned()]);
-      match self.save_state(&narrowed) {
+      match self.save_state(&narrowed).await {
         Ok(()) => standing = narrowed.clone(),
         Err(why) => say(format!("the placement was not narrowed to {node}: {why}")),
       }
@@ -1109,7 +1112,7 @@ impl Placer {
         }
       }
     }
-    self.clear_journal();
+    self.clear_journal().await;
     say(format!("{service} stands on {}", words(standing.nodes_of(service))));
     Ok(())
   }
@@ -1126,7 +1129,7 @@ impl Placer {
     let service = journal.service.clone();
     let declarations = self.declared();
 
-    self.begin(journal, Step::Arbiter, say)?;
+    self.begin(journal, Step::Arbiter, say).await?;
     self.hands.arbiter(&node, say).await.map_err(|why| Stopped {
       step: Some(Step::Arbiter),
       why,
@@ -1134,14 +1137,14 @@ impl Placer {
 
     let role = role_of(&node, after, &declarations);
     if journal.roles.get(&node).cloned().flatten() != role {
-      self.begin(journal, Step::Roles, say)?;
+      self.begin(journal, Step::Roles, say).await?;
       self.hands.set_role(&node, role.as_deref()).await.map_err(|why| Stopped {
         step: Some(Step::Roles),
         why,
       })?;
     }
 
-    self.begin(journal, Step::Occupants, say)?;
+    self.begin(journal, Step::Occupants, say).await?;
     let order = self.occupants_order(&node, after, &declarations).await.map_err(|why| Stopped {
       step: Some(Step::Occupants),
       why,
@@ -1152,14 +1155,14 @@ impl Placer {
     })?;
     say(format!("{node}: occupants {order}"));
 
-    self.begin(journal, Step::Placement, say)?;
-    self.save_state(after).map_err(|why| Stopped {
+    self.begin(journal, Step::Placement, say).await?;
+    self.save_state(after).await.map_err(|why| Stopped {
       step: Some(Step::Placement),
       why,
     })?;
 
     if declaration.adapter.is_some() {
-      self.begin(journal, Step::Adapter, say)?;
+      self.begin(journal, Step::Adapter, say).await?;
       let answer = self.hands.adapter(declaration, "install", Some(&node), list, say).await;
       if !answer.ok {
         return Err(Stopped {
@@ -1167,7 +1170,7 @@ impl Placer {
           why: answer.detail,
         });
       }
-      self.begin(journal, Step::Health, say)?;
+      self.begin(journal, Step::Health, say).await?;
       let answer = self.hands.adapter(declaration, "health", Some(&node), list, say).await;
       if !answer.ok || answer.state.as_deref() != Some("running") {
         return Err(Stopped {
@@ -1223,10 +1226,10 @@ impl Placer {
       )]),
       done: Vec::new(),
     };
-    self.save_journal(&journal).map_err(refuse)?;
+    self.save_journal(&journal).await.map_err(refuse)?;
     let steps = async {
       if declaration.adapter.is_some() {
-        self.begin(&mut journal, Step::Adapter, say)?;
+        self.begin(&mut journal, Step::Adapter, say).await?;
         let answer = self.hands.adapter(&declaration, "uninstall", Some(node), &list, say).await;
         if !answer.ok {
           return Err(Stopped {
@@ -1235,20 +1238,20 @@ impl Placer {
           });
         }
       }
-      self.begin(&mut journal, Step::Placement, say)?;
-      self.save_state(&after).map_err(|why| Stopped {
+      self.begin(&mut journal, Step::Placement, say).await?;
+      self.save_state(&after).await.map_err(|why| Stopped {
         step: Some(Step::Placement),
         why,
       })?;
       let role = role_of(node, &after, &declarations);
       if journal.roles.get(node).cloned().flatten() != role {
-        self.begin(&mut journal, Step::Roles, say)?;
+        self.begin(&mut journal, Step::Roles, say).await?;
         self.hands.set_role(node, role.as_deref()).await.map_err(|why| Stopped {
           step: Some(Step::Roles),
           why,
         })?;
       }
-      self.begin(&mut journal, Step::Occupants, say)?;
+      self.begin(&mut journal, Step::Occupants, say).await?;
       let order = self.occupants_order(node, &after, &declarations).await.map_err(|why| Stopped {
         step: Some(Step::Occupants),
         why,
@@ -1261,7 +1264,7 @@ impl Placer {
     };
     match steps.await {
       Ok(()) => {
-        self.clear_journal();
+        self.clear_journal().await;
         say(format!("{service} is taken off {node}"));
         Ok(())
       }
@@ -1283,6 +1286,13 @@ pub(crate) fn read_whole<T: DeserializeOwned>(path: &Path) -> Result<Option<T>, 
     Err(fault) => return Err(named(&fault)),
   };
   serde_json::from_str(&text).map(Some).map_err(|fault| named(&fault))
+}
+
+/// `write_whole` on a thread of its own, awaited, so a write stuck on the disk holds no other call or round.
+async fn write_apart(path: PathBuf, text: String) -> Result<(), String> {
+  tokio::task::spawn_blocking(move || write_whole(&path, &text))
+    .await
+    .unwrap_or_else(|fault| Err(fault.to_string()))
 }
 
 /// A file written beside its name and renamed over it, so no reader sees half of it.

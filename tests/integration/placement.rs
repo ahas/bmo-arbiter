@@ -5,8 +5,13 @@
 
 use crate::integration::common;
 
+use std::time::{Duration, Instant};
+
 use common::{World, connected, events, slave};
-use serde_json::json;
+use reqwest::Method;
+use serde_json::{Value, json};
+
+use crate::support::HeldWrite;
 
 const DEMO: &str = "service = \"demo\"\ncard_mib = 6000\npriority = 40\nspread = \"one\"\nalone = true\nadapter = [\"bun\", \"adapter.ts\"]\n";
 
@@ -118,6 +123,61 @@ async fn a_place_that_fails_at_install_is_undone_and_said_so() {
   world
     .state_where("demo still on a", |state| state["services"][0]["nodeNames"] == json!(["a"]))
     .await;
+}
+
+/// A route asked once, answered within a bound.
+async fn answered(world: &World, method: Method, path: &str, body: Option<&str>) -> (u16, Value) {
+  tokio::time::timeout(Duration::from_secs(30), world.asked(method, path, None, body))
+    .await
+    .unwrap_or_else(|_| panic!("{path} was not answered"))
+}
+
+#[tokio::test]
+async fn a_place_with_its_journal_stuck_keeps_the_master_answering_and_goes_on_once_it_is_written() {
+  let world =
+    World::new(json!({ "a": "demo", "b": null }), &[("a", slave(json!({}))), ("b", slave(json!({})))])
+      .with_service(DEMO, &["a"])
+      .start();
+  world
+    .state_where("demo adopted on a", |state| {
+      connected(state, "b") && state["services"][0]["nodeNames"] == json!(["a"])
+    })
+    .await;
+  let held =
+    HeldWrite::at(&world.root().join("data/placements/services-request.partial"), Duration::from_secs(120));
+  let ask = r#"{"kind":"place","serviceName":"demo","nodeName":"b"}"#;
+  let (status, placement) = answered(&world, Method::POST, "/placements", Some(ask)).await;
+  assert_eq!(status, 201, "{placement}");
+  // The journal is written right after the occupants of both nodes it touches are read.
+  let reads = |node: &str| format!("{node}: cat ~/.config/bmo-card/occupants");
+  let until = Instant::now() + Duration::from_secs(30);
+  while !world
+    .commands()
+    .iter()
+    .skip_while(|command| !command.starts_with(&reads("b")))
+    .any(|command| command.starts_with(&reads("a")))
+  {
+    assert!(Instant::now() < until, "the occupants were never read; sent {:#?}", world.commands());
+    tokio::time::sleep(Duration::from_millis(25)).await;
+  }
+  tokio::time::sleep(Duration::from_millis(500)).await;
+
+  assert_eq!(answered(&world, Method::GET, "/cluster", None).await.0, 200);
+  let path = format!("/placements/{}", placement["id"]);
+  let (status, waiting) = answered(&world, Method::GET, &path, None).await;
+  assert_eq!((status, waiting["state"].as_str()), (200, Some("running")), "{waiting}");
+  assert!(!world.read("adapter.log").contains("install b"), "{}", world.read("adapter.log"));
+
+  let (still_held, journal) = held.release();
+  assert!(still_held, "the calls waited on the stuck write");
+  let journal: Value = serde_json::from_str(&journal).unwrap();
+  assert_eq!(journal["node"], json!("b"), "{journal}");
+  world
+    .state_where("demo on b, the request ended", |state| {
+      state["services"][0]["nodeNames"] == json!(["b"]) && state["placement"].is_null()
+    })
+    .await;
+  assert!(world.read("adapter.log").contains("install b a,b\n"), "{}", world.read("adapter.log"));
 }
 
 #[tokio::test]
