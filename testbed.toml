@@ -19,7 +19,7 @@ setup = [
 dir = "tools"
 
 [check]
-quick = ["layout", "dependencies", "korean", "cargo-profile", "shared-versions", "personal-data"]
+quick = ["layout", "dependencies", "korean", "cargo-profile", "shared-versions", "personal-data", "rules"]
 # The one address docs/PERSONAL-DATA.md allows.
 personal_data_allowed = ["dev@ahas.io"]
 # No code file holds Korean, so the ledger allows none anywhere.
@@ -27,6 +27,14 @@ korean_ledger = "korean-ledger.json"
 # The crates of other repositories the arbiter may build on: the base libraries every unit may, and the
 # account service's client.
 base_libraries = ["bmo-app-attach", "bmo-app-transport", "bmo-app-client", "bmo-app-mcp", "bmo-app-openapi", "bmo-app-testing", "bmo-chain", "bmo-chat", "bmo-chat-client", "bmo-console-face", "bmo-ui"]
+
+# The Korean word for a room is the one bmo-web's WORDING.md names; the two older words are refused.
+[[check.rule]]
+id = "korean-room-word"
+files = ["**/ko.json", "**/ko.toml", "**/ko.yaml", "**/ko/**", "README.ko.md"]
+except = ["**/vendor/**", "**/tests/**", "**/fixtures/**"]
+line = '\x{CC44}\x{D305}\x{BC29}|(^|[^\p{Hangul}])\x{BC29}($|[^\x{BC95}\x{C2DD}\x{D5A5}\x{C9C0}\x{C5B8}\x{AE08}\x{BB38}\x{C548}\x{CE68}\x{C1A1}\x{C5B4}\x{D574}])'
+why = "Write the room as bmo-web's WORDING.md names it in Korean."
 
 # The repository whose root holds the shared versions the manifests and the lock hold to.
 [check.shared_versions]
