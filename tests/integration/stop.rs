@@ -12,6 +12,7 @@ use serde_json::{Value, json};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
 
+use crate::support::HeldWrite;
 use crate::support::contract::holds_to_contract;
 
 const DEMO: &str = "service = \"demo\"\ncard_mib = 6000\npriority = 40\nspread = \"one\"\nalone = true\nadapter = [\"bun\", \"adapter.ts\"]\n";
@@ -238,6 +239,56 @@ async fn a_stopped_master_answers_the_calls_it_holds_ends_its_streams_and_its_ca
     .await
     .unwrap();
   assert_eq!(resumed.status().as_u16(), 410);
+}
+
+/// `asked`, answered within a bound.
+async fn answered(world: &World, method: Method, path: &str, body: Option<&str>) -> (u16, Value) {
+  tokio::time::timeout(Duration::from_secs(30), asked(world, method, path, body))
+    .await
+    .unwrap_or_else(|_| panic!("{path} was not answered"))
+}
+
+#[tokio::test]
+async fn a_master_with_a_record_it_cannot_write_yet_answers_and_ends_only_once_it_is_written() {
+  let world = World::new(json!({ "a": "demo" }), &[("a", slave(json!({})))])
+    .with_every_node_grouped()
+    .with_service(DEMANDED, &["a"])
+    .with_drain_ms(100);
+  let held =
+    HeldWrite::at(&world.root().join("data/placements/work-cards.partial"), Duration::from_secs(120));
+  let mut world = world.start();
+  world
+    .state_where("demo adopted on a", |state| {
+      connected(state, "a")
+        && state["services"]
+          .as_array()
+          .is_some_and(|all| all.iter().any(|one| one["nodeNames"] == json!(["a"])))
+    })
+    .await;
+  let ask = r#"{"serviceName":"demo","workKey":"k","waitMs":10000}"#;
+  let (status, mut demand) = answered(&world, Method::POST, "/demands", Some(ask)).await;
+  if status != 201 {
+    let path = format!("/demands/{}?waitMs=10000", demand["id"]);
+    demand = answered(&world, Method::GET, &path, None).await.1;
+  }
+  assert_eq!(demand["state"].as_str(), Some("granted"), "{demand}");
+  assert_eq!(answered(&world, Method::GET, "/demands", None).await.0, 200);
+  assert_eq!(answered(&world, Method::GET, "/cluster", None).await.0, 200);
+
+  world.terminate_master();
+  let until = Instant::now() + Duration::from_secs(30);
+  while TcpStream::connect(("127.0.0.1", world.port)).await.is_ok() {
+    assert!(Instant::now() < until, "the stopping master still listens");
+    tokio::time::sleep(Duration::from_millis(25)).await;
+  }
+  // Well past the drain: only the unwritten record keeps the process.
+  tokio::time::sleep(Duration::from_millis(1_000)).await;
+  assert!(world.master_running(), "the master ended with its record unwritten");
+  let (still_held, kept) = held.release();
+  assert!(still_held, "the calls waited on the stuck write");
+  let kept: Value = serde_json::from_str(&kept).unwrap();
+  assert_eq!(kept, json!({ "cards": [{ "workKey": "k", "nodeName": "a" }] }));
+  assert_eq!(world.master_ended(), 0);
 }
 
 #[tokio::test]

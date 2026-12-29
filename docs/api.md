@@ -359,7 +359,9 @@ The master drains on SIGTERM or SIGINT, the signal a stop of its unit sends, bef
   `Retry-After` to a `POST`); every open event stream ends. A connection kept open between calls is
   closed, at once where no call is in hand on it, else once that call is answered.
 - **A call still in hand `CARD_MASTER_DRAIN_MS` after the signal, five seconds unless set, is cut,** the
-  master saying so on its standard error, and the master ends with exit status `0` either way.
+  master saying so on its standard error.
+- **The master ends once the records it handed over to be written are written** (`docs/placement.md`,
+  「Demands」), however long their write takes, with exit status `0`.
 - What the master holds in its memory goes with it. A reader of the stream opens it again on the next
   master, where a resume from a number the stopped master gave is answered `410` `gone` (「Events」); a caller of a
   demand asks it again (`docs/placement.md`, 「Demands」); a placement left running is undone at the next

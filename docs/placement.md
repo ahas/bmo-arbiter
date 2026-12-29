@@ -321,6 +321,8 @@ sequenceDiagram
   `placements/process-yields.json` beside the rules, so a master restarted meanwhile still brings it back.
   A stop for an occupant of its own tier that yields by its process as well is kept as a hand-over; every
   other stop is kept as a yield.
+- **The record is written apart from the rounds:** no round, stop or call waits for it to reach the disk. A
+  master killed before the write ends may be missing its last change.
 - **Back:** once nothing that made a yield stands on the node — the ticket gone, the claim ended — the
   master runs the adapter's `start` there, beside the rounds, then its `health`, and once the `start`
   answers says `occupant-started`. A `stop` or `start` that fails is said once and tried again at the next
@@ -426,10 +428,12 @@ sequenceDiagram
   work that left its state on a card goes back to it and goes elsewhere only while that card is in use,
   held or gone, or where the demand's own bring failed there or the service's start keeps failing there.
   The master keeps the card of each work key in `placements/work-cards.json` beside the rules, the 4096
-  most recently granted, so a master restarted meanwhile still sends the work back. A
-  card a claim or a ticket of a lower tier holds is never chosen, a card holds one demand of a service at a
-  time and demands of several services only where each stands or fits there, and
-  no card is chosen that would put the service above its ceiling or the demand's pool above its limit
+  most recently granted, so a master restarted meanwhile still sends the work back. It is written apart from
+  the rounds, as the record of the stops is, so a master killed before the write ends may be missing its last
+  grant. A card a
+  claim or a ticket of a lower tier holds is never chosen, a card holds one demand of a service at a time and
+  demands of several services only where each stands or fits there, and no card is chosen that would put the
+  service above its ceiling or the demand's pool above its limit
   (「A service's ceiling」, 「A pool」 below).
 - **Where no card is open:** a caller that holds a card hands its own over (「A demand asked within
   another」 below); a demand of a better rank takes a card from demands of a worse one (「A demand's rank」

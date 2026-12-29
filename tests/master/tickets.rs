@@ -568,8 +568,8 @@ async fn an_occupant_that_yields_by_its_process_goes_down_for_an_earlier_tier_an
   rounds(&mut master, 2).await;
   assert_eq!(*stand.adapted.lock().unwrap(), ["translator stop a"]);
   assert!(master.state().events.iter().any(|event| event.code == "occupant-stopped"));
-  let kept = std::fs::read_to_string(stand.dir.join("process-yields.json")).unwrap();
-  assert!(kept.contains("\"serviceName\": \"translator\""), "{kept}");
+  kept_once(&stand, "process-yields.json", |kept| kept.contains("\"serviceName\": \"translator\"")).await;
+  drop(master);
 
   // A master started meanwhile reads the stop back, and brings it back once the trainer's ticket is gone.
   let mut again = Master::new(Arc::new(StandWorld(stand.clone())), stand.dir.join("card-rules.yaml"), 2.0);
@@ -578,11 +578,7 @@ async fn an_occupant_that_yields_by_its_process_goes_down_for_an_earlier_tier_an
   rounds(&mut again, 2).await;
   assert_eq!(*stand.adapted.lock().unwrap(), ["translator stop a", "translator start a"]);
   assert!(again.state().events.iter().any(|event| event.code == "occupant-started"));
-  assert!(
-    !std::fs::read_to_string(stand.dir.join("process-yields.json"))
-      .unwrap()
-      .contains("translator")
-  );
+  kept_once(&stand, "process-yields.json", |kept| !kept.contains("translator")).await;
 }
 
 #[tokio::test]
@@ -622,11 +618,7 @@ async fn a_resting_turn_does_not_keep_a_process_yield_occupant_down() {
   *stand.answer.lock().unwrap() = slave(9000.0, store_resident(), None, json!([resting]));
   rounds(&mut master, 2).await;
   assert_eq!(*stand.adapted.lock().unwrap(), ["translator stop a", "translator start a"]);
-  assert!(
-    !std::fs::read_to_string(stand.dir.join("process-yields.json"))
-      .unwrap()
-      .contains("translator")
-  );
+  kept_once(&stand, "process-yields.json", |kept| !kept.contains("translator")).await;
 }
 
 #[tokio::test]

@@ -1,6 +1,10 @@
 //! Demands on the cards: granted where the service stands or comes up, else waiting in line, ranked, held
 //! to ceilings and pools, lent within another and given back.
 
+use std::time::Duration;
+
+use crate::support::HeldWrite;
+
 use super::*;
 
 /// Whether the master said the code of the service.
@@ -116,8 +120,7 @@ async fn a_demand_is_granted_where_its_service_stands_idle_else_where_it_comes_u
   rounds(&mut master, 2).await;
   assert_eq!(granted_on(&demands, second), ["b"]);
   assert_eq!(adapted(&stand), ["coder stop b", "vision start b"]);
-  let kept = std::fs::read_to_string(stand.dir.join("process-yields.json")).unwrap();
-  assert!(kept.contains("\"kind\": \"handover\""), "{kept}");
+  kept_once(&stand, "process-yields.json", |kept| kept.contains("\"kind\": \"handover\"")).await;
 
   // Every card in use: the next demand waits in line however many rounds pass, takes nothing, and the
   // engine that handed its card over is never brought back for it.
@@ -283,9 +286,8 @@ async fn a_work_key_whose_card_fails_to_start_its_engine_goes_where_the_engine_s
   assert_eq!(adapted(&stand), ["vision start b"]);
 
   // The grant on a is kept as the key's card from then on.
-  let kept = std::fs::read_to_string(stand.dir.join("work-cards.json")).unwrap();
-  let kept: Value = serde_json::from_str(&kept).unwrap();
-  assert_eq!(kept, json!({ "cards": [{ "workKey": "session-7", "nodeName": "a" }] }));
+  let on_a = json!({ "cards": [{ "workKey": "session-7", "nodeName": "a" }] });
+  kept_once(&stand, "work-cards.json", |kept| serde_json::from_str::<Value>(kept).unwrap() == on_a).await;
 }
 
 #[tokio::test]
@@ -402,15 +404,17 @@ async fn a_stop_is_let_go_once_its_service_stands_again_by_its_health_or_by_a_pl
   rounds(&mut master, 2).await;
   assert_eq!(adapted(&stand), ["vision stop a", "vision stop b"]);
   *stand.answer.lock().unwrap() = slave(9000.0, store_resident(), None, json!([]));
-  let kept = || std::fs::read_to_string(stand.dir.join("process-yields.json")).unwrap();
-  assert_eq!(kept().matches("\"kind\": \"handover\"").count(), 2, "{}", kept());
+  let yields = "process-yields.json";
+  kept_once(&stand, yields, |kept| kept.matches("\"kind\": \"handover\"").count() == 2).await;
 
   // Brought up on a by something else, its health answers running there: the stop is let go and it stands.
   stand.running.lock().unwrap().insert("vision a".into());
   master.discover().await;
   rounds(&mut master, 2).await;
-  assert!(!kept().contains("\"nodeName\": \"a\""), "{}", kept());
-  assert!(kept().contains("\"nodeName\": \"b\""), "{}", kept());
+  kept_once(&stand, yields, |kept| {
+    !kept.contains("\"nodeName\": \"a\"") && kept.contains("\"nodeName\": \"b\"")
+  })
+  .await;
   assert!(master.state().events.iter().any(|event| event.code == "occupant-standing"));
   let first = ask(&demands, "vision", None, None);
   rounds(&mut master, 1).await;
@@ -431,7 +435,7 @@ async fn a_stop_is_let_go_once_its_service_stands_again_by_its_health_or_by_a_pl
   });
   let second = ask(&demands, "vision", None, None);
   rounds(&mut master, 1).await;
-  assert!(!kept().contains("vision"), "{}", kept());
+  kept_once(&stand, yields, |kept| !kept.contains("vision")).await;
   assert_eq!(granted_on(&demands, second), ["b"]);
   assert_eq!(demand(&demands, second).cards[0].address.as_deref(), Some("http://b.test/vision"));
   assert_eq!(adapted(&stand), ["vision stop a", "vision stop b"]);
@@ -663,6 +667,22 @@ async fn a_better_rank_for_the_other_engine_stops_the_one_standing_as_a_hand_ove
   rounds(&mut master, 3).await;
   assert_eq!(adapted(&stand), ["vision stop a", "coder start a", "coder stop a", "vision start a"]);
   assert_eq!(granted_on(&demands, low), ["a"]);
+}
+
+#[tokio::test]
+async fn a_hand_over_goes_on_while_the_write_of_its_record_is_stuck() {
+  let (mut master, stand, demands) =
+    demanding(&["a"], two_engines(), &[("vision", &["a"]), ("coder", &["a"])], &["vision a"]).await;
+  ask_ranked(&demands, "vision", 1, None, "low");
+  rounds(&mut master, 1).await;
+  // Declared after the master, so a failing assertion frees the write before the master's drop waits on it.
+  let held = HeldWrite::at(&stand.dir.join("process-yields.partial"), Duration::from_secs(20));
+  ask_ranked(&demands, "coder", 0, None, "high");
+  rounds(&mut master, 3).await;
+  assert_eq!(adapted(&stand), ["vision stop a", "coder start a"]);
+  let (still_held, kept) = held.release();
+  assert!(still_held, "the rounds waited on the stuck write");
+  assert!(kept.contains("\"kind\": \"handover\""), "{kept}");
 }
 
 #[tokio::test]

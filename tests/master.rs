@@ -5,6 +5,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
 use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 use bmo_arbiter::demands::Demands;
 use bmo_arbiter::master::{
@@ -345,6 +346,22 @@ fn waiting(id: i64, service: &str, vram_mib: Option<u64>) -> Value {
     one["need"] = json!({ "vramMiB": vram });
   }
   one
+}
+
+/// The text of a file the master keeps once it says what is looked for, which the master writes apart from
+/// its rounds. A file not there yet says nothing.
+async fn kept_once(stand: &Stand, file: &str, says: impl Fn(&str) -> bool) -> String {
+  let until = Instant::now() + Duration::from_secs(10);
+  loop {
+    let read = std::fs::read_to_string(stand.dir.join(file));
+    if let Ok(text) = &read
+      && says(text)
+    {
+      return text.clone();
+    }
+    assert!(Instant::now() < until, "{file} never came to say it: {read:?}");
+    tokio::time::sleep(Duration::from_millis(10)).await;
+  }
 }
 
 /// Rounds of the master, each letting what it brings up apart from them run between.

@@ -24,19 +24,21 @@ use crate::picture::{
 use crate::placement::{AdapterAnswer, Board, Declaration, tiers_of};
 pub use crate::reach::BoxFuture;
 use crate::reach::{NodeShell, RunResult, SLAVE, SLAVE_UNITS, tail};
-use crate::rules::{NodeFacts, Num, Rules, log_rules, read_rules, selects};
+use crate::rules::{NodeFacts, Num, Rules, read_rules, selects};
 
 mod cluster;
 mod grants;
 mod kept;
 mod runs;
 mod tickets;
+mod writer;
 mod yields;
 
 pub use kept::{ProcessYields, StopKind, StoppedOccupant, WorkCard, WorkCards};
 
 use grants::Bringing;
 use runs::{Answered, RunKey};
+use writer::Writer;
 
 const EVENTS_KEPT: usize = 200;
 
@@ -166,6 +168,7 @@ fn bare(name: &str) -> &str {
 
 pub struct Master {
   world: Arc<dyn World>,
+  writer: Writer,
   rules_file: PathBuf,
   read_every_s: f64,
   started_at: f64,
@@ -277,6 +280,7 @@ impl Master {
     let started_at = world.clock();
     let (answers_out, answers_in) = mpsc::unbounded_channel();
     let mut master = Master {
+      writer: Writer::new(world.clone()),
       world,
       rules_file,
       read_every_s,
@@ -394,7 +398,7 @@ impl Master {
       Some(error) => format!("master not read: {error}"),
     };
     if let Some(folder) = self.rules_file.parent() {
-      log_rules(folder, &stamp, &said);
+      self.writer.log_rules(folder.to_owned(), stamp, said);
     }
   }
 

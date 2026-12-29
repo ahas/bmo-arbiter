@@ -4,7 +4,7 @@
 use std::path::{Path, PathBuf};
 
 use super::{Master, Stop};
-use crate::placement::{read_whole, write_whole};
+use crate::placement::read_whole;
 
 // The master's record of the occupants it stopped to yield their card, beside the rules
 // (docs/placement.md, 「Yielding by the process」).
@@ -71,6 +71,13 @@ impl Master {
     })
   }
 
+  fn save(&self, file: Result<PathBuf, String>, text: String, name: &'static str) {
+    match file {
+      Ok(file) => self.writer.save(file, text, name),
+      Err(fault) => self.world.log(&format!("master: {name} was not written: {fault}")),
+    }
+  }
+
   fn yields_file(&self) -> Result<PathBuf, String> {
     Ok(self.folder()?.join(PROCESS_YIELDS))
   }
@@ -114,10 +121,7 @@ impl Master {
         .collect(),
     };
     let text = serde_json::to_string_pretty(&kept).expect("process yields serialize");
-    let written = self.yields_file().and_then(|file| write_whole(&file, &text));
-    if let Err(fault) = written {
-      self.world.log(&format!("master: {PROCESS_YIELDS} was not written: {fault}"));
-    }
+    self.save(self.yields_file(), text, PROCESS_YIELDS);
   }
 
   fn work_cards_file(&self) -> Result<PathBuf, String> {
@@ -157,9 +161,6 @@ impl Master {
         .collect(),
     };
     let text = serde_json::to_string(&kept).expect("work cards serialize");
-    let written = self.work_cards_file().and_then(|file| write_whole(&file, &text));
-    if let Err(fault) = written {
-      self.world.log(&format!("master: {WORK_CARDS} was not written: {fault}"));
-    }
+    self.save(self.work_cards_file(), text, WORK_CARDS);
   }
 }
