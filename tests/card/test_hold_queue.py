@@ -806,6 +806,15 @@ class StandingTest(TurnsFixture, unittest.TestCase):
         self.declared[5] = "voice"
         self.assertIsNotNone(self.blocked("router", **own))
 
+    def test_the_standing_services_new_process_waits_for_its_previous_one_and_then_has_the_turn(self) -> None:
+        self.stands()
+        self.declared[5] = "speaker"
+        self.turns.started = {5: 1}.get
+        waiting = self.turns.ask("speaker", process=hold_queue.Process(5, 1))
+        self.assertEqual((waiting["turn"], waiting["blockedBy"]), (False, None))
+        self.held = []
+        self.assertTrue(self.turns.again(waiting["id"])["turn"])
+
     def test_an_asked_after_ticket_already_blocked_is_held_open(self) -> None:
         self.stands()
         waiting = self.turns.ask("router")
