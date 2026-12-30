@@ -21,7 +21,7 @@ use crate::picture::{
   DESCRIPTIONS_FOLDER, Link, LinkState, NodeView, SlaveRules, UnitDetail, card_from, changes,
   descriptions_mark, read_descriptions,
 };
-use crate::placement::{AdapterAnswer, Board, Declaration, tiers_of};
+use crate::placement::{AdapterAnswer, Board, Declaration, tiers_of, yields_by_process_of};
 pub use crate::reach::BoxFuture;
 use crate::reach::{NodeShell, RunResult, SLAVE, SLAVE_UNITS, tail};
 use crate::rules::{NodeFacts, Num, Rules, read_rules, selects};
@@ -334,6 +334,7 @@ impl Master {
     let rules = self.rules.clone().unwrap_or_default();
     Rules {
       tiers: tiers_of(&rules.tiers, &self.declared),
+      yields_by_process: yields_by_process_of(&self.declared),
       ..rules
     }
   }

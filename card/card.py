@@ -134,6 +134,7 @@ class Card:
         # engine of a local hold, which is told it on READY.
         self.control: Path | None = None
         self.tiers: dict[str, float] = {}
+        self.yields_by_process: frozenset[str] = frozenset()
         # Since when the head's longest request has waited for this card's units while it says WANT, the restore
         # its WANT started, whether a restore is loading the units already, and the turn the hold was told to
         # PASS in (docs/node-arbiter.md, 「Lending」).
@@ -146,6 +147,7 @@ class Card:
         self.rules = rules
         self.claimants = units_mod.claimants_of(rules)
         self.tiers = units_mod.tiers_of(rules)
+        self.yields_by_process = units_mod.yields_by_process_of(rules)
 
     def claimed(self) -> str | None:
         """The claimant whose claim stands, the first to have begun; None where none does. Read from the
@@ -957,7 +959,8 @@ def rules(card: Card, lend: Lending | None, lock: Path, env: dict[str, str],
     lent_to = lend.service if lend is not None else None
     card.claim_counts = lambda name: occupants.present(name)
     card.claim_yields = lambda name: occupants.outranks(name, lent_to)
-    turns = Turns(occupants, lock, card.claimed, claim_holds=card.claim_holds)
+    turns = Turns(occupants, lock, card.claimed, claim_holds=card.claim_holds,
+                  yields_by_process=lambda: card.yields_by_process)
     card.turns = turns
     stop = stop or Stop()
     stop.turns = turns

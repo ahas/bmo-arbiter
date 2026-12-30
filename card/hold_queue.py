@@ -11,7 +11,7 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from pathlib import Path
 
-from occupants import Occupants, declared_service, lock_holders, lock_waiters, rank_names, say, start_tick
+from occupants import ANY, DESKTOP, Occupants, declared_service, lock_holders, lock_waiters, rank_names, say, start_tick
 
 # How long an answer of the hold (docs/node-arbiter.md, 「The hold」) is held open for a waiter before it says
 # the ticket still waits.
@@ -78,6 +78,8 @@ class Ticket:
     admitted: bool = False
     # None for a ticket that outlives whoever asked for it.
     process: Process | None = None
+    # A turn held until the process it names ends, never resting (docs/node-arbiter.md, 「The hold」).
+    until_exit: bool = False
 
 
 @dataclass(frozen=True)
@@ -153,7 +155,8 @@ class Turns:
                  claim_holds: Callable[[], bool] = lambda: False, hold_open_s: float = TURN_HOLD_OPEN_S,
                  waiters: Callable[[Path, int], list[int]] | None = None,
                  declared: Callable[[int], str | None] = declared_service,
-                 started: Callable[[int], int | None] = start_tick) -> None:
+                 started: Callable[[int], int | None] = start_tick,
+                 yields_by_process: Callable[[], frozenset[str]] = frozenset) -> None:
         self.occupants = occupants
         self.lock = lock
         # The claimant whose claim stands, or None.
@@ -164,6 +167,7 @@ class Turns:
         self.waiters = waiters or lock_waiters
         self.declared = declared
         self.started = started
+        self.yields_by_process = yields_by_process
         self.clock = clock
         self.hold_open_s = hold_open_s
         self.tickets: dict[int, Ticket] = {}
@@ -366,10 +370,49 @@ class Turns:
         waiting = [other for other in self._asking() if other is not ticket]
         return all(self._line(other.service, other.asked) >= mine for other in waiting)
 
+    def standing_service(self) -> str | None:
+        """The service that stays on the card until its process ends (docs/node-arbiter.md, 「A service
+        that stands on the card」): one yielding by its process whose turn is held until its process ends
+        and does not rest, or, where no turn is given, one whose process holds the lock with no ticket of
+        its own in line. A background ticket, or one naming a process that holds no lock, is another's
+        asking under its name. Called under the guard."""
+        listed = self.yields_by_process()
+        granted = [ticket for ticket in self.tickets.values() if ticket.granted is not None]
+        if granted:
+            return next((ticket.service for ticket in granted
+                         if ticket.until_exit and not ticket.resting and ticket.service in listed), None)
+        holders = self.holders(self.lock, os.getpid())
+        for pid in holders:
+            service = self.declared(pid)
+            if service in listed and not any(
+                    ticket.service == service and not ticket.background
+                    and (ticket.process is None or ticket.process.pid in holders)
+                    for ticket in self.tickets.values()):
+                return service
+        return None
+
+    def _blocked_by(self, ticket: Ticket) -> dict | None:
+        """Why a waiting ticket can never have its turn, and None where it can: a service stands on the
+        card and nothing makes it go down for this ticket. `askAs` names whom it would go down for, the
+        earliest tier first; a service yielding by its process is not among them, since it takes the card
+        over and does not give it back."""
+        if ticket.granted is not None or ticket.rest or self.occupants.claims_by_ticket(ticket.service):
+            return None
+        standing = self.standing_service()
+        if standing is None or not (ticket.background or ticket.service == standing
+                                    or self.occupants.later(ticket.service, standing)):
+            return None
+        left_out = {ANY, DESKTOP, standing, *self.yields_by_process()}
+        return {"serviceName": standing,
+                "askAs": [name for name in self.occupants.names()
+                          if name not in left_out and not self.occupants.is_claimant(name)
+                          and not self.occupants.later(name, standing)]}
+
     def _held_open(self, ticket: Ticket, wait_s: float, holding: bool = False,
-                   gone: Callable[[], bool] | None = None) -> None:
+                   gone: Callable[[], bool] | None = None, was_blocked: bool = False) -> None:
         """The answer held until there is news for it or the wait passes: for a waiting ticket its turn given,
-        looking again at a lock that may have freed with nobody saying so; for a turn that gives way and was
+        looking again at a lock that may have freed with nobody saying so, or its turn found never to come
+        where it was not so already (`was_blocked`); for a turn that gives way and was
         already `holding` when asked after, the moment it is to give way (docs/node-arbiter.md, 「Handing on」).
         An asker whose connection closes meanwhile (`gone`) gives its ticket back there and then, and hears
         AskerGone. Called under the guard, which the wait gives up meanwhile."""
@@ -380,7 +423,7 @@ class Turns:
             if self.draining or self.tickets.get(ticket.id) is not ticket:
                 return False
             if not holding:
-                return ticket.granted is None
+                return ticket.granted is None and (was_blocked or self._blocked_by(ticket) is None)
             return (ticket.gives_way_s is not None or ticket.resting) and self._give_way_for(ticket) is None
 
         while nothing_new():
@@ -494,7 +537,8 @@ class Turns:
                 "position": None if granted else order.index(ticket) + 1,
                 "waitMs": None if granted else to_ms(self._wait_s(ticket, order)), "claimantName": self.claimed(),
                 "waitedMs": to_ms(self.clock() - ticket.asked), "need": ticket.need, "ref": ticket.ref, "rest": ticket.rest,
-                "background": ticket.background, "keep": None, "waitsFor": self.waits_for(ticket) or None}
+                "background": ticket.background, "keep": None, "waitsFor": self.waits_for(ticket) or None,
+                "blockedBy": self._blocked_by(ticket)}
 
     def _new_id(self) -> int:
         self.last_id = max(self.last_id + 1, int(time.time() * 1000))
@@ -503,17 +547,19 @@ class Turns:
     def ask(self, service: str, local: bool = False, need: dict | None = None, ref: str | None = None,
             gives_way_s: float | None = None, waited_s: float = 0.0, wait_s: float = 0.0, rest: bool = False,
             gone: Callable[[], bool] | None = None, background: bool = False,
-            process: Process | None = None) -> dict | None:
+            process: Process | None = None, until_exit: bool = False) -> dict | None:
         """A new ticket for a service, standing by when its request arrived, `waited_s` ago, or asked only to
         rest on a free card (`rest`); answered at once, or once its turn is given within `wait_s`, given back
         where its asker leaves meanwhile (`gone`, AskerGone) and ended with `process` (AskerGone where that
-        happens before the answer). None where the service has no place on the node."""
+        happens before the answer). A turn that will never come is answered without the wait. None where the
+        service has no place on the node."""
         if self.occupants.rank(service) is None:
             return None
         with self.guard:
             now = self.clock()
             ticket = Ticket(self._new_id(), service, now - max(0.0, waited_s), local=local, need=need, ref=ref,
-                            gives_way_s=gives_way_s, rest=rest, background=background, process=process)
+                            gives_way_s=gives_way_s, rest=rest, background=background, process=process,
+                            until_exit=until_exit)
             self.tickets[ticket.id] = ticket
             # A turn that gives way, its answer held open, hears at once that somebody now waits.
             self.changed.notify_all()
@@ -527,7 +573,7 @@ class Turns:
     def again(self, ticket_id: int, wait_s: float = 0.0, next_waited_s: float | None = None, rest: bool = False,
               gone: Callable[[], bool] | None = None) -> dict | None:
         """A ticket asked after; None where it is no longer held. A waiting one may be answered once
-        its turn is given within `wait_s`, given back where its asker leaves meanwhile (`gone`, AskerGone); a
+        its turn is given or found never to come within `wait_s`, given back where its asker leaves meanwhile (`gone`, AskerGone); a
         turn asked with its next request's wait is told whether it keeps the card for that request, which ends
         its rest where it does; a turn asked with `rest` rests from then on."""
         with self.guard:
@@ -540,7 +586,7 @@ class Turns:
             if rest and holding and not ticket.resting:
                 ticket.resting, ticket.rested_at = True, now
             self._grant()
-            self._held_open(ticket, wait_s, holding, gone)
+            self._held_open(ticket, wait_s, holding, gone, was_blocked=self._blocked_by(ticket) is not None)
             # Given back or ended while its answer was held open: no ticket to answer for any more.
             if self.tickets.get(ticket_id) is not ticket:
                 return None
@@ -628,6 +674,7 @@ class Turns:
                 "tiers": dict(self.occupants.tiered),
                 "claim": claim,
                 "lockHeldBy": held_by,
+                "standing": self.standing_service(),
                 "busy": busy,
                 "queue": [self.answer(ticket) for ticket in order],
                 "places": [place.shown(now) for place in places],

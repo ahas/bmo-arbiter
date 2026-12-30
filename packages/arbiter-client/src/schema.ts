@@ -284,6 +284,15 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** @description The service standing on the card that nothing makes go down for a waiting ticket. */
+        BlockedBy: {
+            /**
+             * @description The names it would go down for when asked without `background`, the earliest tier first; empty where
+             *     the node has none.
+             */
+            askAs: string[];
+            serviceName: string;
+        };
         /** @description A range of a layered model's blocks, counted from 0. */
         Blocks: {
             /** Format: uint64 */
@@ -330,6 +339,11 @@ export interface components {
             rules: components["schemas"]["RulesRead"];
             /** @description The lent owner's door. */
             stage: components["schemas"]["Door"];
+            /**
+             * @description The service that stays on the card until its process ends.
+             * @default null
+             */
+            standing: string | null;
             store: components["schemas"]["Store"] | null;
             /**
              * @description Each occupant's tier as the node's part of the rules carries it; empty where it carries none.
@@ -979,6 +993,11 @@ export interface components {
              * @default false
              */
             background: boolean;
+            /**
+             * @description While it waits for a turn that can never come, what stands in its way.
+             * @default null
+             */
+            blockedBy: components["schemas"]["BlockedBy"] | null;
             /** @description The claimant whose claim stands. */
             claimantName: string | null;
             /** @description It is told to let go. */
@@ -1044,6 +1063,11 @@ export interface components {
             /** @description No request in hand: only to rest on the card once it is free. */
             rest?: boolean | null;
             serviceName: string;
+            /**
+             * @description The turn is held until the process `pid` names ends, never resting. Wants `pid`, and neither
+             *     `givesWayMs`, `rest` nor `background`.
+             */
+            untilExit?: boolean | null;
             /**
              * Format: int64
              * @description How long to hold the answer open for the turn.

@@ -391,6 +391,7 @@ answered `404` `no-route`.
   | `tiers` | each occupant's tier as the node's part of the rules carries it, by name; empty where it carries none |
   | `claim?` | the claim standing: `claimantName`, `claimedAt?` |
   | `lockHeldBy` | the pids holding the card lock |
+  | `standing?` | the service that stays on the card until its process ends (`docs/node-arbiter.md`, 「A service that stands on the card」) |
   | `busy` | a claim stands, a request, a background ticket or a waiting place waits, a turn is in use, or the lock is held by anyone but a resting turn |
   | `queue` | every ticket, in line order, as `GET /tickets/{ticketId}` answers it |
   | `places` | the places of the master's demands as last handed and not yet lapsed, each as 「Places」 hands it |
@@ -413,16 +414,21 @@ A ticket is a place in the node's queue for one turn on the card (`docs/node-arb
   (`true`: no request in hand, only to rest on the card once it is free), `background?` (`true`: work
   nobody waits for, with `givesWayMs` and neither `need` nor `rest`; `docs/node-arbiter.md`,
   「Background tickets」) and `pid?` (the running process the ticket ends with, numbered as the node
-  arbiter sees processes; left out where the ticket has to stand after the asking process has ended).
+  arbiter sees processes; left out where the ticket has to stand after the asking process has ended) and
+  `untilExit?` (`true`: the turn is held until that process ends and never rests; with `pid`, and none of
+  `givesWayMs`, `rest` and `background`).
   - `201` with the ticket where its turn is given, `202` with the ticket and its place in line where it
     waits, with a `Retry-After` header of `waitMs` in whole seconds rounded up, at least 1.
-  - `400` `bad-request`: a body that does not name a service, a field of the wrong kind, or a `pid` no
-    process runs under. `422`
+  - `400` `bad-request`: a body that does not name a service, a field of the wrong kind, fields that do
+    not go together, or a `pid` no process runs under. `422`
     `no-place`: the service has no place among the node's occupants.
 - **`GET /tickets/{ticketId}`** — `200` with the ticket, keeping it in line. `waitMs` holds the answer
   open until its turn is given, it is told to give way, or the time runs out; `nextWaitedMs` asks whether
   a turn carries on to a next request that has waited that long, answered in `keep`, which ends its rest
   where it does. `404` `not-found`: a ticket no longer held, so a new one is asked for.
+- **A turn that can never come is said at once:** a ticket with `blockedBy` when asked is answered without
+  waiting out `waitMs`, and so is a held-open answer whose ticket gets one meanwhile; a `GET` of a ticket
+  that had one already is held open as any other.
 - **`PATCH /tickets/{ticketId}`** with `resting: true` — `200` with the ticket, its turn resting from now.
   `409` `conflict`: `resting: false`, since a rest ends only by `nextWaitedMs`. `404` `not-found`.
 - **`DELETE /tickets/{ticketId}`** — gives the ticket back: `204`, or `404` `not-found`.
@@ -431,9 +437,13 @@ A ticket is a place in the node's queue for one turn on the card (`docs/node-arb
   `position?` and `waitMs?` (its place in line and how long it is counted to wait, while it waits),
   `claimantName?` (the claimant whose claim stands), `waitedMs` (how long it has stood, backdated by the
   `waitedMs` it was asked with), `need?`, `ref?`, `rest`, `background`, `keep?` (the answer to
-  `nextWaitedMs`) and
+  `nextWaitedMs`),
   `waitsFor?` (while it waits behind places of the master's demands, the services they stand for; null
-  otherwise).
+  otherwise) and `blockedBy?`.
+- **`blockedBy`** says a waiting ticket's turn can never come as the card stands: `serviceName` is the
+  service that stands on it (`standing`), and `askAs` the names it would go down for when asked without
+  `background`, the earliest tier first, empty where the node has none. The ticket's `waitMs` then says
+  nothing of how long it waits; it stays in line until given back.
 - **Its id** is a positive signed 64-bit integer, each larger than the last the node arbiter gave and never
   below the milliseconds since the epoch at which it was given, so a ticket from before a restart is never
   another's after it.

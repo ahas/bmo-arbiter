@@ -123,6 +123,26 @@
       }
     },
     "schemas": {
+      "BlockedBy": {
+        "description": "The service standing on the card that nothing makes go down for a waiting ticket.",
+        "properties": {
+          "askAs": {
+            "description": "The names it would go down for when asked without `background`, the earliest tier first; empty where\nthe node has none.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "serviceName": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "serviceName",
+          "askAs"
+        ],
+        "type": "object"
+      },
       "Blocks": {
         "description": "A range of a layered model's blocks, counted from 0.",
         "properties": {
@@ -268,6 +288,14 @@
             "$ref": "#/components/schemas/Door",
             "description": "The lent owner's door."
           },
+          "standing": {
+            "default": null,
+            "description": "The service that stays on the card until its process ends.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "store": {
             "anyOf": [
               {
@@ -313,6 +341,7 @@
           "tiers",
           "claim",
           "lockHeldBy",
+          "standing",
           "busy",
           "queue",
           "places",
@@ -2262,6 +2291,18 @@
             "description": "It is for work nobody waits for: it stands behind every request and gives its turn up to one.",
             "type": "boolean"
           },
+          "blockedBy": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BlockedBy"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "While it waits for a turn that can never come, what stands in its way."
+          },
           "claimantName": {
             "description": "The claimant whose claim stands.",
             "type": [
@@ -2375,7 +2416,8 @@
           "rest",
           "background",
           "keep",
-          "waitsFor"
+          "waitsFor",
+          "blockedBy"
         ],
         "type": "object"
       },
@@ -2431,6 +2473,13 @@
           },
           "serviceName": {
             "type": "string"
+          },
+          "untilExit": {
+            "description": "The turn is held until the process `pid` names ends, never resting. Wants `pid`, and neither\n`givesWayMs`, `rest` nor `background`.",
+            "type": [
+              "boolean",
+              "null"
+            ]
           },
           "waitMs": {
             "description": "How long to hold the answer open for the turn.",

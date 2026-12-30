@@ -467,6 +467,13 @@ sequenceDiagram
   occupants, and a claim waits for a holder to let go however long that takes.
 - **A ticket asked without `givesWayMs`** holds its turn to its end, unless it rests.
 
+### A service that stands on the card
+
+A service yielding by its process (`docs/placement.md`) stands on the card while its turn is held until its
+process ends (`untilExit`) and does not rest, or while its process holds the lock with no turn given and no
+ticket of its own in line. Behind it a background ticket, one under its own name and one of a later tier
+never get a turn, and their answers say so (`blockedBy`, `docs/api.md`, 「Tickets」).
+
 ### Resting
 
 - **A holder keeps its weights on the card after its last request.** With nothing left to serve it asks

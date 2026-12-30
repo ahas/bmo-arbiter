@@ -273,6 +273,16 @@ class Occupants:
     def present(self, name: str) -> bool:
         return name in self.names()
 
+    def later(self, name: str, other: str) -> bool:
+        """Whether a service stands at a later tier than another, one the rules name no tier for at the
+        default, as the master compares them; by the order where the rules carry no tiers."""
+        if self.tiered:
+            def tier(one: str) -> float:
+                return self.tiered.get(one, DESKTOP_TIER if one == DESKTOP else DEFAULT_TIER)
+            return tier(name) > tier(other)
+        mine, theirs = self.rank(name), self.rank(other)
+        return theirs is not None and (mine is None or mine > theirs)
+
     def outranks(self, claimant: str, holder: str | None) -> bool:
         """Whether a claimant of the card comes before a holder of the lock."""
         mine, theirs = self.rank(claimant), self.rank(holder)

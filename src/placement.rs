@@ -196,6 +196,16 @@ pub fn tiers_of(given: &BTreeMap<String, Num>, declarations: &[Declaration]) -> 
   tiers
 }
 
+/// The declared services that yield by their process, each once, by name.
+pub fn yields_by_process_of(declarations: &[Declaration]) -> Vec<String> {
+  let names: BTreeSet<&str> = declarations
+    .iter()
+    .filter(|one| one.yield_by == YieldBy::Process)
+    .map(|one| one.service.as_str())
+    .collect();
+  names.into_iter().map(str::to_owned).collect()
+}
+
 /// Whether a root stands in a git work tree, so its declarations are the ones its index holds.
 fn in_work_tree(root: &Path) -> Result<bool, String> {
   let asked = std::process::Command::new("git")

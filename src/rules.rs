@@ -244,6 +244,9 @@ pub struct Rules {
   /// `occupants` give, and with the declarations every declared service's; every node is handed them whole.
   #[serde(skip_serializing_if = "BTreeMap::is_empty")]
   pub tiers: BTreeMap<String, Num>,
+  /// The declared services that yield by their process, by name; read off the declarations, never the file.
+  #[serde(rename = "yieldsByProcess", skip_serializing_if = "Vec::is_empty")]
+  pub yields_by_process: Vec<String>,
 }
 
 /// A rules file that will not read: the file and what is wrong where.
@@ -659,6 +662,7 @@ pub fn parse_rules(source: &str, file: &str) -> Result<Rules, RulesError> {
     units,
     rules,
     tiers,
+    yields_by_process: Vec::new(),
   })
 }
 
@@ -742,6 +746,7 @@ impl Rules {
       units: self.units.iter().filter(|spec| selects(spec.place.as_ref(), node)).cloned().collect(),
       rules: self.rules.iter().filter(|rule| selects(rule.when.on.as_ref(), node)).cloned().collect(),
       tiers: self.tiers.clone(),
+      yields_by_process: self.yields_by_process.clone(),
     }
   }
 

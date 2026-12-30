@@ -185,6 +185,14 @@ fn every_occupant_entry_gives_its_tier_a_claimant_says_its_own_and_one_with_none
     desktop: false,
   };
   assert_eq!(rules.for_node(&node).tiers, rules.tiers);
+  let declared = Rules {
+    yields_by_process: vec!["speaker".into()],
+    ..rules
+  };
+  let pushed = declared.for_node(&node);
+  assert_eq!(pushed.yields_by_process, ["speaker"]);
+  let text: serde_json::Value = serde_json::from_str(&pushed.node_text()).unwrap();
+  assert_eq!(text["yieldsByProcess"], serde_json::json!(["speaker"]));
   assert!(
     refusal("occupants:\n  - name: x\n    claims: false\n    tier: -1\n").contains("occupants[0].tier")
   );

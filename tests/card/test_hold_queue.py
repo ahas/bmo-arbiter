@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import socket
 import struct
 import threading
@@ -677,6 +678,12 @@ class TurnsTest(TurnsFixture, unittest.TestCase):
         self.assertEqual(refused(call("GET", f"/tickets/{body['id']}?waitMs=soon")), (400, "bad-request"))
         for wrong_pid in (0, -1, True, "1", 2**31 - 1):
             self.assertEqual(refused(call("POST", "/tickets", {"serviceName": "voice", "pid": wrong_pid})), (400, "bad-request"))
+        for wrong in ({}, {"pid": os.getpid(), "givesWayMs": 1}, {"pid": os.getpid(), "rest": True},
+                      {"pid": os.getpid(), "givesWayMs": 1, "background": True}):
+            self.assertEqual(refused(call("POST", "/tickets", {"serviceName": "voice", "untilExit": True, **wrong})),
+                             (400, "bad-request"))
+        status, _, body = call("POST", "/tickets", {"serviceName": "voice", "untilExit": True, "pid": os.getpid()})
+        self.assertEqual((status, self.turns.tickets[body["id"]].until_exit), (202, True))
         self.assertEqual(refused(call("GET", "/turns")), (404, "no-route"))
 
     def test_a_ticket_whose_asker_left_before_its_held_answer_is_given_back(self) -> None:
@@ -720,6 +727,94 @@ class TurnsTest(TurnsFixture, unittest.TestCase):
             time.sleep(0.02)
         self.assertEqual(self.turns.tickets, {})
         self.assertLess(time.monotonic() - closed_at, 2)
+
+
+class StandingTest(TurnsFixture, unittest.TestCase):
+    """A service that stays on the card until its process ends, and the tickets whose turn never comes."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.occupants.order = ["desktop", "tester", "quick=coder", "speaker=voice", "router"]
+        self.listed = frozenset({"speaker", "coder"})
+        self.turns.yields_by_process = lambda: self.listed
+        self.enterContext(patch.object(hold_queue, "TURN_LOOK_S", 0.01))
+
+    def stands(self, service: str = "speaker") -> None:
+        """The service's process holds the lock with no ticket in line."""
+        self.held, self.declared = [99], {99: service}
+
+    def blocked(self, service: str, **asked: object) -> dict | None:
+        answered = self.turns.ask(service, **asked)
+        self.turns.done(answered["id"])
+        return answered["blockedBy"]
+
+    def test_a_background_ticket_hears_at_once_that_the_service_holding_the_lock_stands(self) -> None:
+        self.stands()
+        looks: list[None] = []
+        answered = self.turns.ask("router", background=True, gives_way_s=10.0, wait_s=5.0,
+                                  gone=lambda: bool(looks.append(None)))
+        self.assertEqual(answered["blockedBy"], {"serviceName": "speaker", "askAs": ["quick", "voice"]})
+        self.assertEqual(looks, [])
+        self.assertEqual(self.turns.state()["standing"], "speaker")
+
+    def test_the_same_name_and_a_later_tier_are_blocked_an_earlier_and_the_same_tier_are_not(self) -> None:
+        self.stands()
+        # Another process asking under the standing service's own name.
+        self.turns.started = {5: 1}.get
+        self.assertIsNotNone(self.blocked("speaker", process=hold_queue.Process(5, 1)))
+        self.assertIsNotNone(self.blocked("router"))
+        self.assertIsNone(self.blocked("quick"))
+        self.assertIsNone(self.blocked("voice"))
+        # Asked in the background under its own name, it is another's asking: the service still stands.
+        self.assertIsNotNone(self.blocked("speaker", background=True, gives_way_s=10.0))
+
+    def test_a_service_no_tier_names_is_compared_at_the_default_tier(self) -> None:
+        self.occupants.order = ["speaker", "*"]
+        self.occupants.tiered = {"speaker": 2.0}
+        self.stands()
+        self.assertIsNone(self.blocked("bench"))
+
+    def test_the_holders_own_ticket_in_line_means_the_service_does_not_stand(self) -> None:
+        self.stands()
+        self.turns.started = {99: 1, 5: 1}.get
+        self.turns.ask("speaker", process=hold_queue.Process(5, 1))
+        self.assertEqual(self.turns.state()["standing"], "speaker")
+        self.turns.ask("speaker", process=hold_queue.Process(99, 1))
+        self.assertIsNone(self.turns.state()["standing"])
+
+    def test_a_turn_stands_only_where_held_until_its_process_ends_and_not_resting(self) -> None:
+        for until_exit, stands in ((False, False), (True, True)):
+            held = self.turns.ask("speaker", until_exit=until_exit)
+            self.assertEqual(self.blocked("router") is not None, stands)
+            self.turns.again(held["id"], rest=True)
+            self.assertIsNone(self.blocked("router"))
+            self.turns.done(held["id"])
+
+    def test_a_rest_ticket_and_a_claimants_are_never_blocked(self) -> None:
+        self.stands()
+        self.assertIsNone(self.blocked("router", rest=True))
+        self.assertIsNone(self.blocked("tester"))
+
+    def test_an_asked_after_ticket_already_blocked_is_held_open(self) -> None:
+        self.stands()
+        waiting = self.turns.ask("router")
+
+        def lock_let_go() -> bool:
+            self.held = []
+            return False
+
+        self.assertTrue(self.turns.again(waiting["id"], wait_s=5.0, gone=lock_let_go)["turn"])
+
+    def test_a_held_answer_comes_back_when_its_ticket_becomes_blocked(self) -> None:
+        self.held = [99]
+        waiting = self.turns.ask("router")
+
+        def turns_out_to_stand() -> bool:
+            self.declared = {99: "speaker"}
+            return False
+
+        answered = self.turns.again(waiting["id"], wait_s=5.0, gone=turns_out_to_stand)
+        self.assertEqual((answered["turn"], answered["blockedBy"]["serviceName"]), (False, "speaker"))
 
 
 class PlacesTest(unittest.TestCase):

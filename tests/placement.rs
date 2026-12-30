@@ -9,6 +9,7 @@ use bmo_arbiter::master::BoxFuture;
 use bmo_arbiter::placement::{
   AdapterAnswer, Board, Declaration, Hands, Journal, NodeRow, Placements, Placer, Say, Spread, Step, Verb,
   YieldBy, declarations, occupants_of, parse_declaration, role_of, tiers_of, tool_declaration,
+  yields_by_process_of,
 };
 use bmo_arbiter::rules::Num;
 
@@ -509,6 +510,16 @@ async fn each_request_reads_the_declarations_its_hands_give_then() {
 
   assert_eq!(placer.state().unwrap().unwrap().nodes_of("extra"), ["a"]);
   assert!(stand.asked().contains(&"extra install a [a]".to_owned()), "{:#?}", stand.asked());
+}
+
+#[test]
+fn the_declarations_that_yield_by_their_process_are_listed_by_name() {
+  let yielding = |service: &str| Declaration {
+    yield_by: YieldBy::Process,
+    ..declaration(service, 40, Spread::Many, false)
+  };
+  let declared = [yielding("voice"), declaration("model", 40, Spread::Many, false), yielding("coder")];
+  assert_eq!(yields_by_process_of(&declared), ["coder", "voice"]);
 }
 
 #[test]

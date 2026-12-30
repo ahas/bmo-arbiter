@@ -8,7 +8,7 @@ use std::sync::Arc;
 use sha2::{Digest, Sha256};
 
 use crate::install::CARD_CONFIG;
-use crate::placement::tiers_of;
+use crate::placement::{tiers_of, yields_by_process_of};
 use crate::reach::{NodeRegistry, NodeShell, SLAVE_UNITS};
 use crate::roots::DeclarationRoots;
 use crate::rules::{Dump, NodeFacts, Num, RamFree, Rules, log_rules, read_rules, rules_path, selects};
@@ -126,12 +126,13 @@ pub fn standing_rules(roots: &Roots) -> Result<Rules, String> {
   }
 }
 
-/// The rules with the `tiers` part every node is handed, read off the declarations the roots carry
+/// The rules with the `tiers` and `yieldsByProcess` parts every node is handed, read off the declarations the roots carry
 /// (docs/placement.md, 「The rules」, 「Tiers」).
 pub fn with_declared(rules: Rules, declaration_roots: &DeclarationRoots) -> Result<Rules, String> {
   let declared = declaration_roots.declarations()?;
   Ok(Rules {
     tiers: tiers_of(&rules.tiers, &declared),
+    yields_by_process: yields_by_process_of(&declared),
     ..rules
   })
 }

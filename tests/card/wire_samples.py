@@ -51,6 +51,23 @@ def call(base: str, method: str, path: str, body: dict | None = None) -> dict:
     return {"method": method, "path": path, "status": status, "body": json.loads(text) if text else None}
 
 
+def standing(occupants: object, lock: Path, said: list[dict]) -> None:
+    """The routes of a queue whose lock a service yielding by its process holds: a ticket that can never have
+    its turn, the card naming that service, and a ticket held until its process ends."""
+    turns = hold_queue.Turns(occupants, lock, lambda: None, holders=lambda path, mine: [os.getpid()],
+                             declared=lambda pid: "coder", yields_by_process=lambda: frozenset({"coder"}))
+    server = fixtures.serving(hold_api.turns_handler(turns))
+    base = f"http://127.0.0.1:{server.server_address[1]}"
+    try:
+        said.append(call(base, "POST", "/tickets", {"serviceName": "voice", "givesWayMs": 10000, "background": True}))
+        said.append(call(base, "GET", "/card"))
+        said.append(call(base, "POST", "/tickets", {"serviceName": "voice", "untilExit": True, "pid": os.getpid()}))
+        said.append(call(base, "POST", "/tickets", {"serviceName": "voice", "untilExit": True}))
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
 async def samples(root: Path) -> list[dict]:
     with (root / "units.store").open("wb") as made:
         made.truncate(1 << 36)
@@ -115,6 +132,7 @@ async def samples(root: Path) -> list[dict]:
         await ask("GET", "/card")
         await ask("DELETE", f"/tickets/{voice}")
         await ask("DELETE", f"/tickets/{voice}")
+        await asyncio.to_thread(standing, occupants, root / ".standing.lock", said)
     finally:
         server.shutdown()
         server.server_close()

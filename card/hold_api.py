@@ -360,16 +360,23 @@ def turns_handler(turns: Turns, units_api: UnitsApi | None = None, version: str 
                     raise ValueError("background is true or false")
                 if background and (gives_way_s is None or need is not None or rest):
                     raise ValueError("a background ticket names givesWayMs, and neither need nor rest")
+                until_exit = body.get("untilExit", False)
+                if until_exit is None:
+                    until_exit = False
+                if not isinstance(until_exit, bool):
+                    raise ValueError("untilExit is true or false")
+                if until_exit and (body.get("pid") is None or gives_way_s is not None or rest or background):
+                    raise ValueError("an untilExit ticket names pid, and neither givesWayMs, rest nor background")
                 process = asked_process(body.get("pid"), turns.started)
             except (ValueError, KeyError, TypeError) as why:
                 return self._refuse(HTTPStatus.BAD_REQUEST, "bad-request",
-                                    f"a body of serviceName and need, ref, givesWayMs, waitedMs, waitMs, rest, background and pid "
+                                    f"a body of serviceName and need, ref, givesWayMs, waitedMs, waitMs, rest, background, pid and untilExit "
                                     f"is wanted: {why}")
             ref = None if body.get("ref") is None else str(body["ref"])
             try:
                 answered = turns.ask(service, need=need, ref=ref, gives_way_s=gives_way_s, waited_s=waited_s or 0.0,
                                      wait_s=wait_s or 0.0, rest=rest, gone=self._gone, background=background,
-                                     process=process)
+                                     process=process, until_exit=until_exit)
             except AskerGone:
                 return self._left(service)
             if answered is None:

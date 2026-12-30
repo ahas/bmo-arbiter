@@ -243,6 +243,19 @@ pub struct Ticket {
   /// While it waits behind places of the master's demands, the services they stand for.
   #[serde(default)]
   pub waits_for: Option<Vec<String>>,
+  /// While it waits for a turn that can never come, what stands in its way.
+  #[serde(default)]
+  pub blocked_by: Option<BlockedBy>,
+}
+
+/// The service standing on the card that nothing makes go down for a waiting ticket.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct BlockedBy {
+  pub service_name: String,
+  /// The names it would go down for when asked without `background`, the earliest tier first; empty where
+  /// the node has none.
+  pub ask_as: Vec<String>,
 }
 
 /// A demand of the master's in the card's line, as the master hands it and the card shows it.
@@ -295,6 +308,10 @@ pub struct TicketAsk {
   /// where the ticket has to stand after the asking process has ended.
   #[serde(default, skip_serializing_if = "Option::is_none")]
   pub pid: Option<i64>,
+  /// The turn is held until the process `pid` names ends, never resting. Wants `pid`, and neither
+  /// `givesWayMs`, `rest` nor `background`.
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub until_exit: Option<bool>,
 }
 
 /// How a ticket is asked after.
@@ -334,6 +351,9 @@ pub struct Card {
   pub claim: Option<Claim>,
   /// The pids holding the card lock.
   pub lock_held_by: Vec<i64>,
+  /// The service that stays on the card until its process ends.
+  #[serde(default)]
+  pub standing: Option<String>,
   pub busy: bool,
   /// Every ticket, in line order.
   pub queue: Vec<Ticket>,
