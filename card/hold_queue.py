@@ -78,7 +78,7 @@ class Ticket:
     admitted: bool = False
     # None for a ticket that outlives whoever asked for it.
     process: Process | None = None
-    # A turn held until the process it names ends, never resting (docs/node-arbiter.md, 「The hold」).
+    # A turn held until the process it names ends, never resting (docs/node-arbiter.md, 「A service that stands on the card」).
     until_exit: bool = False
 
 

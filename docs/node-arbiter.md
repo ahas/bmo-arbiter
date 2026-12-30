@@ -471,8 +471,9 @@ sequenceDiagram
 
 A service yielding by its process (`docs/placement.md`) stands on the card while its turn is held until its
 process ends (`untilExit`) and does not rest, or while its process holds the lock with no turn given and no
-ticket of its own in line. Behind it a background ticket, one under its own name and one of a later tier
-never get a turn, and their answers say so (`blockedBy`, `docs/api.md`, 「Tickets」).
+ticket of its own in line; its own is one under its name that is not a background one and names either no
+process or one holding the lock. Behind it a background ticket, one of a later tier and one under its name
+that is not its own never get a turn, and their answers say so (`blockedBy`, `docs/api.md`, 「Tickets」).
 
 ### Resting
 

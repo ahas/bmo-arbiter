@@ -791,9 +791,9 @@ sequenceDiagram
     - `below` is the desktop's eviction, which the slave carries: what stands below an occupant on the node
       gives way while the desktop is busy. A rule that names a unit asked for cannot say it, and a file
       whose request rule does is refused when it is read, rather than planned as the default.
-- **One more part a node is written** comes from the file and the declarations together, and `push` and
-  `rules --node` write and print it with the rest: `tiers`, every occupant's tier keyed by its name
-  (「Tiers」).
+- **Two more parts a node is written** come from the file and the declarations together, and `push` and
+  `rules --node` write and print them with the rest: `tiers`, every occupant's tier keyed by its name
+  (「Tiers」), and `yieldsByProcess`, the declared services that yield by their process, by name.
 
 ### Tiers
 

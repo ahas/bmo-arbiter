@@ -784,7 +784,7 @@ def tiers_of(rules: dict | None) -> dict[str, float]:
 
 
 def yields_by_process_of(rules: dict | None) -> frozenset[str]:
-    """The services the node's rules say yield by their process (docs/placement.md, 「Tiers」)."""
+    """The services the node's rules say yield by their process (docs/placement.md, 「The rules」)."""
     names = (rules or {}).get("yieldsByProcess")
     return frozenset(name for name in (names if isinstance(names, list) else []) if isinstance(name, str))
 
