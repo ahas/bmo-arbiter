@@ -19,7 +19,7 @@ setup = [
 dir = "tools"
 
 [check]
-quick = ["layout", "dependencies", "korean", "cargo-profile", "shared-versions", "personal-data", "rules"]
+quick = ["layout", "dependencies", "korean", "cargo-profile", "shared-versions", "personal-data", "rules", "tailored"]
 # The one address docs/PERSONAL-DATA.md allows.
 personal_data_allowed = ["dev@ahas.io"]
 # No code file holds Korean, so the ledger allows none anywhere.
