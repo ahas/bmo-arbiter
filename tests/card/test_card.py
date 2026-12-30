@@ -21,7 +21,7 @@ from collections.abc import Callable
 from pathlib import Path
 from unittest.mock import patch
 
-from fixtures import HERE, StandInOwner, card, temp_folder
+from fixtures import HERE, StandInOwner, card, temp_folder, until
 
 import hold_api  # noqa: E402
 import hold_queue  # noqa: E402
@@ -581,6 +581,43 @@ class StopTest(unittest.TestCase):
         self.assertEqual(queue(), [])
         again.send_signal(signal.SIGTERM)
         self.assertEqual(again.wait(timeout=30), 0)
+
+
+class GoneAskerTest(unittest.TestCase):
+    """The arbiter started as a process, and an asker killed between two asks (docs/node-arbiter.md, 「The hold」)."""
+
+    free_port = StopTest.free_port
+    start = StopTest.start
+    ready = StopTest.ready
+
+    def test_the_turn_of_an_asker_killed_between_asks_ends_with_nobody_asking(self) -> None:
+        root = temp_folder(self)
+        port = self.free_port()
+        arbiter = self.start(root, port)
+        self.ready(port, arbiter)
+        said: list[str] = []
+        reading = threading.Thread(target=lambda: said.extend(arbiter.stderr), daemon=True)
+        reading.start()
+        self.addCleanup(reading.join, 5)
+        self.addCleanup(lambda: arbiter.poll() is None and (arbiter.kill(), arbiter.wait()))
+        asker = subprocess.Popen(
+            [sys.executable, "-c", "import sys, time, turn\n"
+             "assert turn.TurnClient('tester', port=int(sys.argv[1])).ask(rest=True).turn\n"
+             "print('turn', flush=True)\n"
+             "time.sleep(60)\n", str(port)],
+            env={**os.environ, "PYTHONPATH": str(HERE)}, stdout=subprocess.PIPE, text=True)
+        self.addCleanup(asker.stdout.close)
+        self.addCleanup(asker.wait)
+        self.addCleanup(asker.kill)
+        self.assertEqual(asker.stdout.readline(), "turn\n")
+        # Not reaped here: a process nobody has waited for yet is gone too.
+        asker.kill()
+        until(self, lambda: any(f"process {asker.pid} is gone" in line for line in said), "the ticket was never ended")
+        body = json.dumps({"serviceName": "tester"}).encode()
+        asked = urllib.request.Request(f"http://127.0.0.1:{port}/tickets", data=body, method="POST",
+                                       headers={"content-type": "application/json"})
+        with urllib.request.urlopen(asked, timeout=5) as answer:
+            self.assertEqual(answer.status, 201)
 
 
 class StopCardTest(unittest.IsolatedAsyncioTestCase):

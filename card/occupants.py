@@ -40,8 +40,9 @@ def say(line: str) -> None:
 
 @dataclass(frozen=True)
 class Stat:
-    """What the kernel says of a process: its process group, whether it has a controlling terminal, and the
-    clock tick it started at."""
+    """What the kernel says of a process: its state, its process group, whether it has a controlling terminal,
+    and the clock tick it started at."""
+    state: str
     group: int
     tty: int
     tick: int
@@ -52,7 +53,7 @@ def _stat(proc: Path, pid: int) -> Stat | None:
     try:
         text = (proc / str(pid) / "stat").read_text()
         fields = text[text.rfind(")") + 2:].split()
-        return Stat(int(fields[2]), int(fields[4]), int(fields[19]))
+        return Stat(fields[0], int(fields[2]), int(fields[4]), int(fields[19]))
     except (OSError, IndexError, ValueError):
         return None
 
@@ -110,9 +111,10 @@ def declared_service(pid: int, proc: Path = Path("/proc")) -> str | None:
 
 
 def start_tick(pid: int) -> int | None:
-    """The clock tick a process started at, which tells it from a later process given the same pid."""
+    """The clock tick a running process started at, which tells it from a later process given the same pid;
+    None where it has ended, reaped or not."""
     stat = _stat(Path("/proc"), pid)
-    return None if stat is None else stat.tick
+    return None if stat is None or stat.state in ("Z", "X") else stat.tick
 
 
 def end_group(pid: int, said: str, rule: str) -> bool:

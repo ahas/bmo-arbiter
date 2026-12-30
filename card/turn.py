@@ -143,7 +143,8 @@ class TurnClient:
         query = f"?waitMs={round(held_s * 1000)}" if held_s > 0 else ""
         answered = self._call("GET", f"{self.base}/{self.ticket}{query}") if self.ticket is not None else None
         if answered is None or answered[0] == 404:
-            asked: dict = {"serviceName": self.service}
+            # The arbiter ends the ticket with this process, however it ends.
+            asked: dict = {"serviceName": self.service, "pid": os.getpid()}
             if self.gives_way_s is not None:
                 asked["givesWayMs"] = max(1, round(self.gives_way_s * 1000))
             if waited_s is not None and waited_s > 0:
@@ -211,7 +212,7 @@ class TurnClient:
             try:
                 self._call("DELETE", f"{self.base}/{self.ticket}")
             except ArbiterFault:
-                # A ticket is given back as best it can be: the arbiter ends it when this asker leaves too.
+                # A ticket is given back as best it can be: the arbiter ends it when this process ends too.
                 pass
             self.ticket = None
 

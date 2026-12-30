@@ -19,7 +19,7 @@ from typing import TYPE_CHECKING
 from urllib.parse import parse_qs, unquote
 
 import units as units_mod
-from hold_queue import AskerGone, Turns, asked_ms, epoch_ms, handed_places
+from hold_queue import AskerGone, Process, Turns, asked_ms, epoch_ms, handed_places
 from occupants import say
 
 if TYPE_CHECKING:
@@ -50,6 +50,19 @@ def asked_need(need: object) -> dict | None:
             raise ValueError(f"need.{name} is not a whole number")
         kept[name] = value
     return kept or None
+
+
+def asked_process(pid: object, started: Callable[[int], int | None]) -> Process | None:
+    """A ticket's `pid` as the process it ends with, none where it was not given; anything but a running
+    process's number is not understood."""
+    if pid is None:
+        return None
+    if isinstance(pid, bool) or not isinstance(pid, int) or pid <= 0:
+        raise ValueError("pid is not a process's number")
+    tick = started(pid)
+    if tick is None:
+        raise ValueError(f"no process {pid} is running")
+    return Process(pid, tick)
 
 
 def asked_gives_way(millis: object) -> float | None:
@@ -347,14 +360,16 @@ def turns_handler(turns: Turns, units_api: UnitsApi | None = None, version: str 
                     raise ValueError("background is true or false")
                 if background and (gives_way_s is None or need is not None or rest):
                     raise ValueError("a background ticket names givesWayMs, and neither need nor rest")
+                process = asked_process(body.get("pid"), turns.started)
             except (ValueError, KeyError, TypeError) as why:
                 return self._refuse(HTTPStatus.BAD_REQUEST, "bad-request",
-                                    f"a body of serviceName and need, ref, givesWayMs, waitedMs, waitMs, rest and background "
+                                    f"a body of serviceName and need, ref, givesWayMs, waitedMs, waitMs, rest, background and pid "
                                     f"is wanted: {why}")
             ref = None if body.get("ref") is None else str(body["ref"])
             try:
                 answered = turns.ask(service, need=need, ref=ref, gives_way_s=gives_way_s, waited_s=waited_s or 0.0,
-                                     wait_s=wait_s or 0.0, rest=rest, gone=self._gone, background=background)
+                                     wait_s=wait_s or 0.0, rest=rest, gone=self._gone, background=background,
+                                     process=process)
             except AskerGone:
                 return self._left(service)
             if answered is None:

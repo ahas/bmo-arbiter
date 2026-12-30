@@ -985,6 +985,7 @@ def rules(card: Card, lend: Lending | None, lock: Path, env: dict[str, str],
         (f"occupants {' '.join(occupants.order)} from {path}", occupants.run),
         ("the order kept on the lock's holders", Keeper(occupants, lock).run),
         (f"the hold queue on 127.0.0.1:{TURN_PORT}", lambda: serve_turns(turns, TURN_PORT, units_api, stop)),
+        ("the hold queue's tickets looked over", turns.run),
         (f"the units and the store at {store.path}", units_api.run),
     ]
     kept.append((f"claims of {' '.join(claimant.name for claimant in card.claimants) or 'the claimants the rules will declare'}",

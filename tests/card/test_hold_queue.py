@@ -106,6 +106,68 @@ class TurnsTest(TurnsFixture, unittest.TestCase):
         self.assertTrue(self.turns.again(router["id"])["turn"])
         self.assertIsNone(self.turns.again(voice["id"]))
 
+    def processes(self, **ticks: int) -> dict[int, int]:
+        """Stand-in processes by pid, each with the tick it started at; one taken out has gone."""
+        running = {int(pid[1:]): tick for pid, tick in ticks.items()}
+        self.turns.started = running.get
+        return running
+
+    def test_a_ticket_whose_process_has_gone_ends_and_the_next_has_the_card(self) -> None:
+        running = self.processes(p1=10, p2=20, p3=30, p4=40)
+        given = self.turns.ask("voice", process=hold_queue.Process(1, 10))
+        waiting = self.turns.ask("voice", process=hold_queue.Process(2, 20))
+        resting = self.turns.ask("voice", rest=True, process=hold_queue.Process(3, 30))
+        router = self.turns.ask("router", process=hold_queue.Process(4, 40))
+        del running[2], running[3]
+        # The same pid with another tick is another process.
+        running[1] = 11
+        self.assertTrue(self.turns.again(router["id"])["turn"])
+        self.assertEqual([one["id"] for one in self.turns.state()["queue"]], [router["id"]])
+        for ended in (given, waiting, resting):
+            self.assertIsNone(self.turns.again(ended["id"]))
+        self.assertNotIn("voice", self.turns.typical)
+
+    def test_a_silent_ticket_of_a_running_process_or_of_none_stands(self) -> None:
+        self.processes(p1=10)
+        named = self.turns.ask("voice", process=hold_queue.Process(1, 10))
+        unnamed = self.turns.ask("router")
+        self.now = 3600.0
+        self.assertEqual([one["id"] for one in self.turns.state()["queue"]], [named["id"], unnamed["id"]])
+
+    def test_a_turn_whose_lock_is_held_outlives_its_process_until_the_lock_is_let_go(self) -> None:
+        running = self.processes(p1=10)
+        voice = self.turns.ask("voice", process=hold_queue.Process(1, 10))
+        self.held = [99]
+        del running[1]
+        self.assertTrue(self.turns.again(voice["id"])["turn"])
+        self.held = []
+        self.assertIsNone(self.turns.again(voice["id"]))
+
+    def test_a_claimants_ticket_ends_with_its_process_though_the_lock_is_held(self) -> None:
+        running = self.processes(p1=10)
+        self.turns.claim_holds = lambda: True
+        self.held = [99]
+        claim = self.turns.ask("tester", process=hold_queue.Process(1, 10))
+        self.assertTrue(claim["turn"])
+        del running[1]
+        self.assertFalse(self.turns.claim_asked("tester"))
+
+    def test_a_held_answer_whose_process_goes_is_answered_to_nobody(self) -> None:
+        self.enterContext(patch.object(hold_queue, "TURN_LOOK_S", 0.02))
+        running = self.processes(p1=10)
+        self.held = [99]
+        looked = threading.Event()
+
+        def gone() -> bool:
+            looked.set()
+            running.clear()
+            return False
+
+        with self.assertRaises(hold_queue.AskerGone):
+            self.turns.ask("voice", wait_s=10.0, gone=gone, process=hold_queue.Process(1, 10))
+        self.assertTrue(looked.is_set())
+        self.assertEqual(self.turns.tickets, {})
+
     def test_a_turn_nobody_else_waits_for_stays_untaken_until_its_ticket_asks(self) -> None:
         # The Router engine asks only as a call comes: held behind another holder, its ticket is granted
         # once the card is free and then sits untaken while the master reads the state every second.
@@ -613,6 +675,8 @@ class TurnsTest(TurnsFixture, unittest.TestCase):
         status, _, body = call("POST", "/tickets", {"serviceName": "router", "givesWayMs": 1, "background": True})
         self.assertEqual((status, body["background"]), (202, True))
         self.assertEqual(refused(call("GET", f"/tickets/{body['id']}?waitMs=soon")), (400, "bad-request"))
+        for wrong_pid in (0, -1, True, "1", 2**31 - 1):
+            self.assertEqual(refused(call("POST", "/tickets", {"serviceName": "voice", "pid": wrong_pid})), (400, "bad-request"))
         self.assertEqual(refused(call("GET", "/turns")), (404, "no-route"))
 
     def test_a_ticket_whose_asker_left_before_its_held_answer_is_given_back(self) -> None:
