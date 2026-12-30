@@ -91,7 +91,10 @@ impl Master {
             .filter(|ticket| ticket.service != service && !ticket.rest && !ticket.background)
             // a ticket the slave holds behind a demand of this service waits for it, never the other way
             .filter(|ticket| !ticket.waits_for.iter().any(|one| one == service))
-            .filter(|ticket| stopped || ticket.vram_mib.is_none_or(|need| need.0 > room))
+            // free memory gives no turn to a ticket behind a service the slave says stands on the card
+            .filter(|ticket| {
+              stopped || card.standing.as_deref() == Some(service) || ticket.vram_mib.is_none_or(|need| need.0 > room)
+            })
             .filter(|ticket| self.ceiling_holds(&ticket.service, node).is_none())
             .find_map(|ticket| {
               stop_for(&ticket.service).map(|kind| Stop {

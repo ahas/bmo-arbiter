@@ -101,6 +101,8 @@ pub struct CardView {
   pub units: Vec<UnitView>,
   pub turn: Option<Turn>,
   pub queue: Vec<TicketView>,
+  /// The service the slave says stays on the card until its process ends.
+  pub standing: Option<String>,
   /// The occupant whose claim on the card stands, and since when.
   pub claim: Option<Claim>,
   pub ram: Ram,
@@ -200,6 +202,7 @@ pub fn card_from(card: &Card, node: &str) -> CardView {
     units,
     turn,
     queue: queue.into_iter().filter(|ticket| !ticket.turn).collect(),
+    standing: card.standing.clone(),
     claim: card.claim.clone(),
     ram: card.ram.clone(),
     stage: Stage {

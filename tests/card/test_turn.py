@@ -320,6 +320,38 @@ class BackgroundCommandTest(TurnsFixture, unittest.TestCase):
                 self.assertEqual([one.service for one in self.turns.tickets.values()], ["router"])
                 self.turns.done(asked[0]["id"])
 
+    def command_line(self, port: int, folder: Path, *extra: str) -> subprocess.Popen:
+        """`turn.py` asking as the router around a command that writes `up`."""
+        process = subprocess.Popen([oldest_python(self), str(HERE / "turn.py"), "--service", "router", "--lock",
+                                    str(folder / "lock"), *extra, "--", sys.executable, "-c",
+                                    "import sys; open(sys.argv[1], 'w').write('up')", str(folder / "up")],
+                                   env={**os.environ, "CARD_TURN_PORT": str(port)}, stderr=subprocess.PIPE, text=True)
+        self.addCleanup(end_turn, process)
+        return process
+
+    def test_the_command_line_exits_5_with_the_command_to_ask_with_where_its_turn_can_never_come(self) -> None:
+        server = serve(self, hold_api.turns_handler(self.turns))
+        self.turns.yields_by_process = lambda: frozenset({"voice"})
+        self.held, self.declared = [99], {99: "voice"}
+        for order, told in ((["coder", "voice", "router"], "--service coder"), (["voice", "router"], "another node")):
+            with self.subTest(order=order):
+                self.occupants.order = order
+                folder = temp_folder(self)
+                process = self.command_line(server.server_address[1], folder, "--background")
+                said = process.communicate(timeout=20)[1]
+                self.assertEqual(process.returncode, turn.BLOCKED, said)
+                self.assertIn(told, said)
+                self.assertNotIn("--background", said)
+                self.assertFalse((folder / "up").exists(), "the command was started")
+                self.assertEqual(self.turns.tickets, {})
+
+    def test_a_command_not_in_the_background_holds_its_turn_until_it_ends(self) -> None:
+        server = serve(self, hold_api.turns_handler(self.turns))
+        self.held = [99]
+        self.command_line(server.server_address[1], temp_folder(self))
+        until(self, lambda: self.turns.tickets, "no ticket was asked", 20)
+        self.assertEqual([one.until_exit for one in self.turns.tickets.values()], [True])
+
     def test_the_command_line_exits_4_once_a_request_wants_the_card(self) -> None:
         server = serve(self, hold_api.turns_handler(self.turns))
         folder = temp_folder(self)

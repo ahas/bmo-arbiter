@@ -648,6 +648,19 @@ async fn an_occupant_that_yields_by_its_process_stays_for_a_later_tier_and_a_req
 }
 
 #[tokio::test]
+async fn a_request_the_free_memory_holds_takes_down_an_occupant_that_stands_on_the_card() {
+  let mut answer = slave(7000.0, store_resident(), None, json!([waiting(1, "voice", Some(6000))]));
+  answer["standing"] = json!("translator");
+  let (mut master, stand) = master(answer);
+  *stand.declared.lock().unwrap() =
+    vec![declared("translator", 1.0, YieldBy::Process), declared("voice", 1.0, YieldBy::Turn)];
+  placed(&stand, &[("translator", &["a"])]);
+  master.discover().await;
+  rounds(&mut master, 1).await;
+  assert_eq!(*stand.adapted.lock().unwrap(), ["translator stop a"]);
+}
+
+#[tokio::test]
 async fn a_process_yield_is_left_alone_on_a_node_no_group_chooses_and_the_node_is_named_once() {
   let (mut master, stand) =
     master(slave(1500.0, store_resident(), None, json!([waiting(1, "voice", None)])));

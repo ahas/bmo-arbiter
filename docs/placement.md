@@ -303,7 +303,8 @@ sequenceDiagram
   request of an occupant of a lower tier or of the same tier, the server having stood there before the
   request. A background ticket or turn never makes it yield (`docs/node-arbiter.md`,
   「Background tickets」). A ticket that names the card memory it needs (`need.vramMiB`) makes it yield only where the
-  card's free memory, less its group's `reserve_mib`, does not hold that much; a waiting ticket of a
+  card's free memory, less its group's `reserve_mib`, does not hold that much, or the slave says the occupant
+  stands on the card (`standing`, `docs/node-arbiter.md`, 「A service that stands on the card」); a waiting ticket of a
   service at its ceiling makes it yield only where that service uses the card already (「A service's
   ceiling」); and a waiting ticket the slave says waits behind a demand of the occupant's own (`waitsFor`,
   「A demand's place in a card's line」) never makes it yield.
@@ -341,9 +342,10 @@ sequenceDiagram
   what makes it yield stops it again.
 - **On that node alone:** a server placed on several nodes goes down only where a request asks for the
   card.
-- **The slave knows nothing of it:** such a server asks no ticket, and the node's arbiter knows it only by
-  the card lock its process holds and the name that process declares (`docs/api.md`, 「The service a
-  process declares」). A ticket asked while it holds the lock waits behind it
+- **The slave moves it for nobody:** the node's arbiter knows such a server by the card lock its process
+  holds, the name that process declares (`docs/api.md`, 「The service a process declares」) and the
+  `untilExit` ticket its turn client may hold, and says which tickets its standing rules out (`blockedBy`,
+  `docs/node-arbiter.md`, 「A service that stands on the card」). A ticket asked while it holds the lock waits behind it
   (`docs/node-arbiter.md`, 「The hold」), so the master's next read stops the server and the card is free
   before that ticket's turn is granted. A server that holds no lock leaves the card occupied until the
   master has stopped it, and a turn granted meanwhile finds it there.

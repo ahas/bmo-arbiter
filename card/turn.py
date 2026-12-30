@@ -48,6 +48,7 @@ import http.client
 import json
 import os
 import queue
+import shlex
 import signal
 import subprocess
 import sys
@@ -67,8 +68,10 @@ HOLD_OPEN_S = 20.0
 AGAIN_S = 0.5
 # How long a background command has to end once its turn is to give way, which its ticket says.
 LET_GO_S = 10.0
-# The exit code of a background command ended to give its turn up.
+# The exit code of a background command ended to give its turn up, and of a command never started because its
+# turn can never come.
 GAVE_WAY = 4
+BLOCKED = 5
 
 
 class ArbiterFault(Exception):
@@ -91,15 +94,20 @@ class Answer:
     # Whether the turn rests, its weights on the card with nothing left to serve; an arbiter that keeps
     # no rests never says so.
     resting: bool = False
+    # The service standing on the card where this turn can never come, and the names it would go down for.
+    blocked_by: str | None = None
+    ask_as: tuple[str, ...] = ()
 
 
 class TurnClient:
     """One occupant's ticket at the node's arbiter, kept across asks and given back after the lock. With
     `gives_way_s` its turns give way, the seconds being how long letting go takes it. A `background` ticket is
-    for work nobody waits for, and needs `gives_way_s`."""
+    for work nobody waits for, and needs `gives_way_s`. An `until_exit` turn is held until this process ends
+    and takes no `gives_way_s`."""
 
     def __init__(self, service: str, port: int = PORT, gives_way_s: float | None = None,
-                 background: bool = False) -> None:
+                 background: bool = False, until_exit: bool = False) -> None:
+        self.until_exit = until_exit
         self.service = service
         self.root = f"http://127.0.0.1:{port}"
         self.base = f"{self.root}/tickets"
@@ -153,6 +161,8 @@ class TurnClient:
                 asked["rest"] = True
             if self.background:
                 asked["background"] = True
+            if self.until_exit:
+                asked["untilExit"] = True
             if held_s > 0:
                 asked["waitMs"] = round(held_s * 1000)
             answered = self._call("POST", self.base, asked)
@@ -227,8 +237,10 @@ class TurnClient:
 
 def answer_of(body: dict) -> Answer:
     wait_ms = body.get("waitMs")
+    blocked = body.get("blockedBy") or {}
     return Answer(bool(body.get("turn")), body.get("position"), None if wait_ms is None else wait_ms / 1000,
-                  body.get("giveWayFor") if body.get("giveWay") else None, body.get("claimantName"), bool(body.get("resting")))
+                  body.get("giveWayFor") if body.get("giveWay") else None, body.get("claimantName"), bool(body.get("resting")),
+                  blocked.get("serviceName"), tuple(blocked.get("askAs") or ()))
 
 
 def try_lock(path: Path) -> int | None:
@@ -381,6 +393,25 @@ def quiet(client: TurnClient, seconds: float, said=None, every_s: float = AGAIN_
         sleep(every_s)
 
 
+class Blocked(Exception):
+    """The turn asked for can never come; its answer says what stands in the way."""
+
+    def __init__(self, answered: Answer) -> None:
+        super().__init__(answered.blocked_by)
+        self.answered = answered
+
+
+def ask_instead(answered: Answer, args: argparse.Namespace, command: list[str]) -> str:
+    """What to do about a turn that can never come: the command that gets one, or that this node has none."""
+    said = f"turn: {answered.blocked_by} stands on the card, so this turn can never come"
+    if not answered.ask_as:
+        return f"{said}, and no name on this node makes it give the card up; run this on another node"
+    again = ["python3", sys.argv[0], "--service", answered.ask_as[0], "--lock", args.lock]
+    if args.state:
+        again += ["--state", args.state]
+    return f"{said}. This command gets it, {answered.blocked_by} going down meanwhile:\n{shlex.join([*again, '--', *command])}"
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="hold a turn for the card and its lock around a command")
     parser.add_argument("--service", required=True)
@@ -394,10 +425,13 @@ def main() -> int:
     command = args.command[1:] if args.command[:1] == ["--"] else args.command
     if not command:
         parser.error("a command goes after --")
-    client = TurnClient(args.service, gives_way_s=LET_GO_S if args.background else None, background=args.background)
+    client = TurnClient(args.service, gives_way_s=LET_GO_S if args.background else None, background=args.background,
+                        until_exit=not (args.background or args.state))
     shown: list[int | None] = [None]
 
     def said(answered: Answer) -> None:
+        if answered.blocked_by is not None:
+            raise Blocked(answered)
         if answered.position != shown[0]:
             shown[0] = answered.position
             print(f"turn: waiting for the card, {answered.position} in line, about {answered.wait_s:g} s", file=sys.stderr, flush=True)
@@ -412,6 +446,10 @@ def main() -> int:
     except PermissionError as refused:
         print(f"turn: {refused}", file=sys.stderr, flush=True)
         return 3
+    except Blocked as blocked:
+        client.give_back()
+        print(ask_instead(blocked.answered, args, command), file=sys.stderr, flush=True)
+        return BLOCKED
     lending = Lending(client, fd, Path(args.state)) if args.state else None
     try:
         return run_passing_stop(command, fd, lending)

@@ -443,7 +443,8 @@ A ticket is a place in the node's queue for one turn on the card (`docs/node-arb
 - **`blockedBy`** says a waiting ticket's turn can never come as the card stands: `serviceName` is the
   service that stands on it (`standing`), and `askAs` the names it would go down for when asked without
   `background`, the earliest tier first, empty where the node has none. The ticket's `waitMs` then says
-  nothing of how long it waits; it stays in line until given back.
+  nothing of how long it waits; it stays in line until given back. An `untilExit` ticket whose process
+  declares the name it is asked under never has it.
 - **Its id** is a positive signed 64-bit integer, each larger than the last the node arbiter gave and never
   below the milliseconds since the epoch at which it was given, so a ticket from before a restart is never
   another's after it.
@@ -536,8 +537,10 @@ it.
   live arbiter that is not a ticket), or runs it as a command:
   `python3 turn.py --service <name> [--lock <path>] [--state <file> | --background] -- <command> [<argument> …]`,
   which
-  holds a turn and the lock around the command and exits with its code, or `3` where the service has no
-  place on the node; a command ended by a signal has `turn.py` end by the same signal, once the lock is let
+  holds a turn and the lock around the command and exits with its code, `3` where the service has no
+  place on the node, or `5` where the turn can never come (`blockedBy`): the command is not started, and
+  standard error holds the command that gets the card, or says the node has none. With neither `--state` nor
+  `--background` its ticket is an `untilExit` one; a command ended by a signal has `turn.py` end by the same signal, once the lock is let
   go and the ticket given back, so a unit stopped with `SIGTERM` reads as stopped and not as failed. A fault the arbiter answers with is said on standard error and waited out: the command
   starts only once a turn is given.
   While the command runs, a `SIGTERM` sent to `turn.py` is passed on to the command and `turn.py` waits
