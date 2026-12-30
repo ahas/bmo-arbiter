@@ -295,8 +295,8 @@ sequenceDiagram
 
 ### Yielding by the process
 
-- **An occupant that keeps the card with no units the arbiter can unload and asks for no turns** — a
-  server that holds its model on the card from its start — yields by its process: its declaration says
+- **An occupant that keeps the card with no units the arbiter can unload and asks no turn for its work** —
+  a server that holds its model on the card from its start — yields by its process: its declaration says
   `yield_by = "process"` and names an adapter (「A service declares itself」).
 - **What makes it yield,** read at every round on each node it is placed on: a claim standing there whose
   claimant's tier is lower than the occupant's, or a ticket there, waiting or holding the turn, for a

@@ -799,8 +799,10 @@ class StandingTest(TurnsFixture, unittest.TestCase):
         self.stands()
         self.declared[5] = "router"
         self.turns.started = {5: 1}.get
-        own = {"process": hold_queue.Process(5, 1), "until_exit": True}
+        own = {"process": hold_queue.Process(5, 1)}
         self.assertIsNone(self.blocked("router", **own))
+        self.assertIsNone(self.blocked("router", until_exit=True, **own))
+        self.assertIsNotNone(self.blocked("router", background=True, gives_way_s=10.0, **own))
         self.declared[5] = "voice"
         self.assertIsNotNone(self.blocked("router", **own))
 

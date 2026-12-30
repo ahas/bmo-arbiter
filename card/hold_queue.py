@@ -396,10 +396,10 @@ class Turns:
         card and nothing makes it go down for this ticket. `askAs` names whom it would go down for, the
         earliest tier first; a service yielding by its process is not among them, since it takes the card
         over and does not give it back. A service's own process waiting to run, one that declares the name its
-        `untilExit` ticket is asked under, waits as long as it takes and is never told so."""
+        ticket is asked under and asks no background one, waits as long as it takes and is never told so."""
         if ticket.granted is not None or ticket.rest or self.occupants.claims_by_ticket(ticket.service):
             return None
-        if ticket.until_exit and ticket.process is not None and self.declared(ticket.process.pid) == ticket.service:
+        if not ticket.background and ticket.process is not None and self.declared(ticket.process.pid) == ticket.service:
             return None
         standing = self.standing_service()
         if standing is None or not (ticket.background or ticket.service == standing

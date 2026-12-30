@@ -443,8 +443,8 @@ A ticket is a place in the node's queue for one turn on the card (`docs/node-arb
 - **`blockedBy`** says a waiting ticket's turn can never come as the card stands: `serviceName` is the
   service that stands on it (`standing`), and `askAs` the names it would go down for when asked without
   `background`, the earliest tier first, empty where the node has none. The ticket's `waitMs` then says
-  nothing of how long it waits; it stays in line until given back. An `untilExit` ticket whose process
-  declares the name it is asked under never has it.
+  nothing of how long it waits; it stays in line until given back. A ticket that is not a
+  background one, whose process declares the name it is asked under, never has it.
 - **Its id** is a positive signed 64-bit integer, each larger than the last the node arbiter gave and never
   below the milliseconds since the epoch at which it was given, so a ticket from before a restart is never
   another's after it.
