@@ -1033,6 +1033,12 @@ export interface components {
              */
             givesWayMs?: number | null;
             need?: components["schemas"]["Need"] | null;
+            /**
+             * Format: int64
+             * @description The process the ticket ends with, a running one, numbered as the node arbiter sees processes. Left out
+             *     where the ticket has to stand after the asking process has ended.
+             */
+            pid?: number | null;
             /** @description A reference such as a task id; shown. */
             ref?: string | null;
             /** @description No request in hand: only to rest on the card once it is free. */

@@ -21,7 +21,8 @@ reaches both, one tool for each route, so a harness can take its turn on a card 
 2. The answer is the ticket. `turn: true` means the card is yours now. Otherwise `position` and `waitMs` say
    your place in line and how long the wait is counted at: ask `arbiter_ticket` with
    `{ "ticketId": <id>, "waitMs": 20000 }` again and again, each answer held open until your turn comes or
-   the time passes. A ticket is kept, however long you stay silent, until you give it back.
+   the time passes. A ticket is kept, however long you stay silent, until you give it back. Leave `pid` out
+   of a ticket you take by this tool: it has to outlive the call, so always give it back yourself.
 3. Use the card only while your turn lasts. Where you asked with `givesWayMs`, keep asking
    `arbiter_ticket` with `waitMs` while you hold the card: once `giveWay` is true, let go at your next safe
    point; `giveWayFor` names who asked.

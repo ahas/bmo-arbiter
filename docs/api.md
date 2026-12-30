@@ -410,12 +410,14 @@ A ticket is a place in the node's queue for one turn on the card (`docs/node-arb
   unit the master places by the rules, the rest shown and weighing nothing), `ref?` (a reference such as a
   task id; shown), `givesWayMs?` (how long it takes to let go once told, more than zero), `waitedMs?` (how
   long the request it stands for has waited), `waitMs?` (how long to hold the answer open), `rest?`
-  (`true`: no request in hand, only to rest on the card once it is free) and `background?` (`true`: work
+  (`true`: no request in hand, only to rest on the card once it is free), `background?` (`true`: work
   nobody waits for, with `givesWayMs` and neither `need` nor `rest`; `docs/node-arbiter.md`,
-  「Background tickets」).
+  「Background tickets」) and `pid?` (the running process the ticket ends with, numbered as the node
+  arbiter sees processes; left out where the ticket has to stand after the asking process has ended).
   - `201` with the ticket where its turn is given, `202` with the ticket and its place in line where it
     waits, with a `Retry-After` header of `waitMs` in whole seconds rounded up, at least 1.
-  - `400` `bad-request`: a body that does not name a service, or a field of the wrong kind. `422`
+  - `400` `bad-request`: a body that does not name a service, a field of the wrong kind, or a `pid` no
+    process runs under. `422`
     `no-place`: the service has no place among the node's occupants.
 - **`GET /tickets/{ticketId}`** — `200` with the ticket, keeping it in line. `waitMs` holds the answer
   open until its turn is given, it is told to give way, or the time runs out; `nextWaitedMs` asks whether
@@ -437,6 +439,8 @@ A ticket is a place in the node's queue for one turn on the card (`docs/node-arb
   another's after it.
 - **An asker that leaves gives its ticket back:** an answer that cannot be delivered does, and so does a
   held-open answer whose asker closes its connection while it is held.
+- **A ticket ends with the process its `pid` named,** and its number then answers `404`; a turn given stays
+  while the card lock is held, but for a claimant's (`docs/node-arbiter.md`, 「The hold」).
 
 ### Places
 
@@ -531,6 +535,8 @@ it.
   and `SIGHUP`, which a terminal sends to the command as well, are left to the command. A unit that runs
   it sends its stop to it alone (systemd's `KillMode=mixed`), the rest of the unit killed only once
   `turn.py` has ended.
+- **Its ticket names its process:** `TurnClient` asks with the `pid` of the process calling it, `turn.py`
+  run as a command with its own, so the ticket ends with that process however it ends.
 - **Background work:** with `--background` the ticket is a background one that gives way in ten seconds,
   and the command runs in a session and process group of its own, `SIGINT` and `SIGHUP` passed on to it. Once the turn
   is to give way the group is sent `SIGTERM`, and `SIGKILL` where any of it is left ten seconds later; the

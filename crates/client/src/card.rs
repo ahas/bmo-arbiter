@@ -291,6 +291,10 @@ pub struct TicketAsk {
   /// `givesWayMs`, and neither `need` nor `rest`.
   #[serde(default, skip_serializing_if = "Option::is_none")]
   pub background: Option<bool>,
+  /// The process the ticket ends with, a running one, numbered as the node arbiter sees processes. Left out
+  /// where the ticket has to stand after the asking process has ended.
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub pid: Option<i64>,
 }
 
 /// How a ticket is asked after.

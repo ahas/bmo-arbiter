@@ -237,7 +237,7 @@ keeps its model on it until another asks for the card.
   processes, the card is not read for claims.
 - **Each ground claims for as long as it stands, whatever is on the card.** A container claims while it
   runs, and its end is its leaving the runtimes' list; a ticket is the claimant's own word that its work
-  is held or running, and claims until its agent gives it back.
+  is held or running, and claims until its agent gives it back or the process it named ends.
 - **What the arbiter does when a claim begins:** it gives no turn to anyone else while it stands; it has
   the owner of a hold's units unload them, each where the rules put it within the host memory the
   claimant leaves, and lets go of that hold's lock, the hold itself standing (`docs/placement.md`); it
@@ -343,6 +343,11 @@ sequenceDiagram
   ended — or the answer to a `POST` or `GET` about a ticket cannot be delivered, the arbiter gives that
   ticket back as a `DELETE` would, the moment it sees it. No turn is then granted, and no other owner's
   units unloaded for it, on behalf of an asker that has left.
+- **A ticket that names its process ends with it:** asked with `pid`, a ticket is ended once that process
+  has ended, reaped or not, between two asks as much as during one, within about a second with nobody
+  asking. A turn given stays while the card lock is held, since a command the process wraps may hold the
+  lock past it; a claimant's ticket ends all the same, its lock being the arbiter's own. A ticket asked
+  without `pid` outlives whoever asked for it, as one taken by a one-off command has to.
 - **The order of the line:** the ticket whose turn it is first, then by the occupants' ranks, which are
   their tiers (「The occupants」), those of one rank together, then a seated service before the others
   (「Places of the master's demands」), then by who asked first, and the tickets
@@ -351,12 +356,14 @@ sequenceDiagram
   master's demands stands in the same order and holds back every ticket behind it (「Places of the master's
   demands」).
 - **A ticket stands until its holder gives it back.** No silence drops it: a ticket ends by its `DELETE`;
-  by an answer about it that cannot be delivered, its asker having gone; or, once its turn is given, by
-  its holder letting the lock go, a holder that dies letting the lock go with it (「Handing on」). A
-  claimant's ticket ends the same way, its agent giving it back once no task of its node is held or
-  running.
+  by an answer about it that cannot be delivered, its asker having gone; by the end of the process it
+  named; or, once its turn is given, by its holder letting the lock go, a holder that dies letting the
+  lock go with it (「Handing on」). A claimant's ticket ends by the first three, its agent giving it back
+  once no task of its node is held or running. Every ticket ended without being given back, by its
+  process's end or its lock let go, is said on the arbiter's standard error: its service, its number, how
+  it stood and why.
 - **A turn given stays the ticket's** until its holder takes the lock and lets it go, gives the ticket
-  back, or is found gone, however long it goes untaken: the card waits for it meanwhile. An occupant that
+  back, or it or the process it named is found gone, however long it goes untaken: the card waits for it meanwhile. An occupant that
   asks only as it needs the card finds its turn at its next call, and one that waits after its turn for
   the card's memory to take its model keeps it while it waits.
 - **`422` `no-place`:** an occupant answers it as the refusal it is, never as a wait; the turn client run
@@ -491,7 +498,8 @@ sequenceDiagram
     granted, its turn rests from the start.
   - It never makes a holder give way, never stops a turn carrying on, and is not someone waiting for an
     untaken turn to pass to.
-  - It stands as any ticket does, until it is given back or its asker is found gone.
+  - It stands as any ticket does, until it is given back, or its asker or the process it named is found
+    gone.
   - A request that comes meanwhile gives it back and asks for a ticket of its own, standing as that
     request does.
 - **What a resting turn counts for:** none of its rest is counted in how long its service typically holds

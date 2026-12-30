@@ -2407,6 +2407,14 @@
               }
             ]
           },
+          "pid": {
+            "description": "The process the ticket ends with, a running one, numbered as the node arbiter sees processes. Left out\nwhere the ticket has to stand after the asking process has ended.",
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
           "ref": {
             "description": "A reference such as a task id; shown.",
             "type": [
