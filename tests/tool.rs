@@ -148,7 +148,7 @@ fn the_tool_says_why_the_machine_list_is_not_read_and_how_old_the_nodes_are() {
 
   assert_eq!(
     lines(&usage)[1],
-    "The machine list is not read, and the nodes are as last read 60 s ago: agency/machines did not answer"
+    "The machine list is not read, and the machines are those of the list read 60 s ago: agency/machines did not answer"
   );
 
   usage.machines_read_at = None;

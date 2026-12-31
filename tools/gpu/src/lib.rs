@@ -198,7 +198,9 @@ pub fn lines(usage: &Usage) -> Vec<String> {
   )];
   if let Some(why) = &usage.machines_error {
     let kept = match usage.machines_read_at {
-      Some(read_at) => format!("the nodes are as last read {} s ago", (usage.at - read_at).max(0) / 1000),
+      Some(read_at) => {
+        format!("the machines are those of the list read {} s ago", (usage.at - read_at).max(0) / 1000)
+      }
       None => "it has not been read since the master started".to_owned(),
     };
     said.push(format!("The machine list is not read, and {kept}: {why}"));
