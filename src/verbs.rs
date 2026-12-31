@@ -84,11 +84,11 @@ pub fn slave_desktop(answer: &str) -> Option<bool> {
 }
 
 /// Each node named, or each the node service lists, with its role and whether the machine is a desktop, as
-/// its slave says. A node the node service cannot give is said and passed by; with no node service named,
-/// there are no nodes to reach.
+/// its slave says. A node the node service cannot give is said and passed by; a list that does not read is an
+/// error; with no node service named, there are no nodes to reach.
 pub async fn reach_nodes(roots: &Roots, named: &[String]) -> Result<Vec<ReachedNode>, String> {
   let registry = roots.registry()?;
-  let names = if named.is_empty() { registry.listed_nodes().await } else { named.to_vec() };
+  let names = if named.is_empty() { registry.listed_nodes().await? } else { named.to_vec() };
   let mut reached = Vec::new();
   for name in names {
     let connection = match registry.read_connection(&name).await {

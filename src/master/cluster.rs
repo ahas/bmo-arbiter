@@ -86,6 +86,8 @@ impl Master {
         rules_loaded_at: self.rules_loaded_at.map(millis),
         rules_error: self.rules_error.clone(),
         read_every_ms: millis(self.read_every_s),
+        machines_read_at: self.machines_read_at.map(millis),
+        machines_error: self.machines_error.clone(),
       },
       groups,
       nodes: nodes

@@ -123,6 +123,13 @@ async fn answer(State(stand): State<Stand>, request: Request) -> Response {
   if !admitted {
     return (StatusCode::FORBIDDEN, axum::Json(json!({ "error": "refused" }))).into_response();
   }
+  // The list's first page names one node and says there are more; the page after it is refused.
+  if path == "/nodes" {
+    if request.uri().query().is_some() {
+      return (StatusCode::BAD_GATEWAY, axum::Json(json!({ "error": "restarting" }))).into_response();
+    }
+    return axum::Json(json!({ "items": [{ "name": "node-a" }], "more": true })).into_response();
+  }
   axum::Json(json!({
     "nodeName": "node-a", "kind": "hub", "role": null, "host": null, "port": null, "user": null,
     "keyPath": null, "shell": null, "agentName": "node-a"
@@ -152,7 +159,7 @@ async fn an_empty_slot_is_vacant_and_nothing_is_called() {
   let (registry, stand, _data) = registry(false, KEY).await;
 
   assert!(registry.vacant().await);
-  assert!(registry.listed_nodes().await.is_empty());
+  assert_eq!(registry.listed_nodes().await, Ok(Vec::new()));
   assert!(registry.listed_connection("node-a").await.unwrap_err().contains("agency/machines"));
   assert!(stand.asked.lock().unwrap().is_empty());
 }
@@ -170,11 +177,24 @@ async fn the_list_is_asked_under_the_masters_key_and_its_refusal_is_reported() {
 }
 
 #[tokio::test]
+async fn a_list_that_does_not_read_whole_is_an_error_and_no_shorter_list() {
+  let (refused, _stand, _data) = registry(true, "another-key").await;
+  assert!(refused.listed_nodes().await.unwrap_err().contains("403"));
+
+  let (cut, stand, _data) = registry(true, KEY).await;
+  assert!(cut.listed_nodes().await.unwrap_err().contains("502"));
+  assert_eq!(*stand.asked.lock().unwrap(), ["GET /nodes", "GET /nodes"]);
+}
+
+#[tokio::test]
 async fn a_list_never_read_does_not_say_the_slot_is_empty() {
   let data = tempfile::tempdir().unwrap();
   let slots = Slots::new(Account::new("http://127.0.0.1:1", "account-token", KEY));
 
-  assert!(!NodeRegistry::on(Some(slots), data.path()).vacant().await);
+  let registry = NodeRegistry::on(Some(slots), data.path());
+
+  assert!(!registry.vacant().await);
+  assert!(registry.listed_nodes().await.is_err());
 }
 
 #[tokio::test]

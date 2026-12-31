@@ -250,6 +250,8 @@ sequenceDiagram
     `CARD_MASTER_READ_EVERY_MS` and `CARD_MASTER_DISCOVER_EVERY_MS` set them otherwise. Each read hands
     the slave its card's places first, in the same command, wherever there are any or were at the read
     before (「A demand's place in a card's line」).
+  - **A machine list that does not read** leaves the machines read before standing, their cards read at every
+    round as before (`docs/api.md`, 「The machines」).
   - **Within a round the demands come first:** their cards are granted and their services brought up
     before the master weighs which occupants yielding by their process go down or come back, so a service
     standing idle is granted to a demand waiting for it before a ticket that came later can make it yield,

@@ -29,7 +29,11 @@ The text opens with a count line, then one line per card, with the engine and th
   outright, or `no turn`.
 - A unit's place is `resident` (on the card), `in host memory`, `in the store` or `partly out`.
 
-`structuredContent` has the same data: `at` (epoch ms) and `nodes`, each `nodeName`, `connected`, `readAt`,
+While the master cannot read the machine list, a line under the count says so, with why and how long ago it was
+last read; the nodes under it are those read before.
+
+`structuredContent` has the same data: `at` (epoch ms), `machinesReadAt` (epoch ms, or null), `machinesError`
+(or null) and `nodes`, each `nodeName`, `connected`, `readAt`,
 `error`, `cards`. A card is `index`, `name`, `totalMiB`, `usedMiB`, `freeMiB`, `utilizationPercent`, `turn`
 (`serviceName`, `ticketId`, `waitedMs`, `inUse`, or null), `claim` (`claimantName`, `claimedAt`, or null), `units`
 (each `name`, `serviceName`, `part`, `vramMiB`, `ramMiB`, `state`: `resident`, `ram`, `evicted`, `mixed`) and

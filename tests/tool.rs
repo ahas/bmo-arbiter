@@ -6,7 +6,8 @@ use crate::integration::common::{World, connected, slave};
 
 use std::path::Path;
 
-use gpu_tool::{ENTRY, Handed, answer_with, master_in, usage_at};
+use bmo_arbiter_client::usage::Usage;
+use gpu_tool::{ENTRY, Handed, answer_with, lines, master_in, usage_at};
 use serde_json::{Value, json};
 
 fn manifest() -> toml::Table {
@@ -134,6 +135,24 @@ async fn a_refused_key_stays_refused_where_there_is_no_token_to_ask_under() {
   let refused = usage_at(&world.base(), Some("key-unknown".to_owned()), None).await.unwrap_err();
 
   assert!(refused.contains("403"), "{refused}");
+}
+
+#[test]
+fn the_tool_says_why_the_machine_list_is_not_read_and_how_old_the_nodes_are() {
+  let mut usage = Usage {
+    at: 100_000,
+    machines_read_at: Some(40_000),
+    machines_error: Some("agency/machines did not answer".into()),
+    nodes: Vec::new(),
+  };
+
+  assert_eq!(
+    lines(&usage)[1],
+    "The machine list is not read, and the nodes are as last read 60 s ago: agency/machines did not answer"
+  );
+
+  usage.machines_read_at = None;
+  assert!(lines(&usage)[1].contains("has not been read since the master started"));
 }
 
 #[test]

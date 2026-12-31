@@ -69,8 +69,8 @@ pub struct Reached {
 
 /// What the master needs of the world, replaced in tests.
 pub trait World: Send + Sync {
-  /// Every registered node's name.
-  fn list_nodes(&self) -> BoxFuture<'_, Vec<String>>;
+  /// Every registered node's name, or why the list was not read.
+  fn list_nodes(&self) -> BoxFuture<'_, Result<Vec<String>, String>>;
   /// Whether nothing lists machines at all, so that no card can be had.
   fn no_machines(&self) -> BoxFuture<'_, bool> {
     Box::pin(async { false })
@@ -175,6 +175,9 @@ pub struct Master {
   nodes: HashMap<String, NodeView>,
   reached: HashMap<String, Reached>,
   known: Vec<String>,
+  // When the machine list was last read, and why it does not read now.
+  machines_read_at: Option<f64>,
+  machines_error: Option<String>,
   no_machines: bool,
   answering: HashSet<String>,
   rules: Option<Rules>,
@@ -288,6 +291,8 @@ impl Master {
       nodes: HashMap::new(),
       reached: HashMap::new(),
       known: Vec::new(),
+      machines_read_at: None,
+      machines_error: None,
       no_machines: false,
       answering: HashSet::new(),
       rules: None,
@@ -462,6 +467,36 @@ impl Master {
       .collect()
   }
 
+  /// The machine list read again, and whether it was. One that does not read leaves the machines read before
+  /// standing, said once until it reads again.
+  async fn read_machines(&mut self) -> bool {
+    match self.world.list_nodes().await {
+      Ok(names) => {
+        self.answering.retain(|name| names.contains(name));
+        self.known = names;
+        self.machines_read_at = Some(self.world.clock());
+        self.revision += 1;
+        if self.machines_error.take().is_some() {
+          self.say(None, "machines-read", "the machine list is read again".into());
+        }
+        true
+      }
+      Err(why) => {
+        if self.machines_error.is_none() {
+          self.say(
+            None,
+            "machines-unreadable",
+            format!("the machine list does not read, so the machines read before stand: {why}"),
+          );
+        } else if self.machines_error.as_ref() != Some(&why) {
+          self.revision += 1;
+        }
+        self.machines_error = Some(why);
+        false
+      }
+    }
+  }
+
   /// The node list read again and every node asked whether its slave answers.
   pub async fn discover(&mut self) {
     self.world.refresh_declarations().await;
@@ -474,14 +509,15 @@ impl Master {
       }
       Err(fault) => self.world.log(&format!("master: the declarations were not read: {fault}")),
     }
-    self.known = self.world.list_nodes().await;
+    let listed = self.read_machines().await;
     let no_machines = self.world.no_machines().await;
     if no_machines != self.no_machines {
       self.no_machines = no_machines;
       self.tell_machines();
     }
+    // The nodes are reached through the same service, so a list that does not read leaves them as reached.
     let mut asking = JoinSet::new();
-    for name in self.known.clone() {
+    for name in if listed { self.known.clone() } else { Vec::new() } {
       let world = self.world.clone();
       asking.spawn(async move {
         let reached = world.reach(&name).await;
@@ -493,10 +529,8 @@ impl Master {
       });
     }
     while let Some(Ok((name, reached, asked))) = asking.join_next().await {
-      let Ok(reached) = reached else {
-        self.answering.remove(&name);
-        continue;
-      };
+      // A node not reached now keeps the shell had before, whose next read says whether it is lost.
+      let Ok(reached) = reached else { continue };
       self.reached.insert(name.clone(), reached);
       match asked.and_then(|asked| card_of(&asked).ok()) {
         None => {

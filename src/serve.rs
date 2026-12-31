@@ -119,14 +119,9 @@ impl LiveWorld {
 }
 
 impl World for LiveWorld {
-  /// The machines' list; none where the account service was not read at start, which the start says.
-  fn list_nodes(&self) -> BoxFuture<'_, Vec<String>> {
-    Box::pin(async move {
-      match &self.registry {
-        Ok(registry) => registry.listed_nodes().await,
-        Err(_) => Vec::new(),
-      }
-    })
+  /// The machines' list, or why it was not read.
+  fn list_nodes(&self) -> BoxFuture<'_, Result<Vec<String>, String>> {
+    Box::pin(async move { self.registry.as_ref().map_err(Clone::clone)?.listed_nodes().await })
   }
 
   fn no_machines(&self) -> BoxFuture<'_, bool> {

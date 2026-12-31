@@ -82,5 +82,9 @@ pub struct UsageNode {
 pub struct Usage {
   /// When the master answered, in epoch milliseconds.
   pub at: i64,
+  /// When the machine list was last read; null where it has not been since the master's start.
+  pub machines_read_at: Option<i64>,
+  /// Why the machine list does not read now, the nodes being those read before; null where it reads.
+  pub machines_error: Option<String>,
   pub nodes: Vec<UsageNode>,
 }

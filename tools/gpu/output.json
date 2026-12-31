@@ -1,12 +1,21 @@
 {
   "type": "object",
   "additionalProperties": false,
-  "required": ["at", "nodes"],
+  "required": ["at", "machinesReadAt", "machinesError", "nodes"],
   "properties": {
     "at": {
       "type": "integer",
       "format": "int64",
       "description": "When the master answered, in epoch milliseconds."
+    },
+    "machinesReadAt": {
+      "type": ["integer", "null"],
+      "format": "int64",
+      "description": "When the machine list was last read, in epoch milliseconds; null where it has not been since the master's start."
+    },
+    "machinesError": {
+      "type": ["string", "null"],
+      "description": "Why the machine list does not read now, the nodes being those read before; null where it reads."
     },
     "nodes": {
       "type": "array",

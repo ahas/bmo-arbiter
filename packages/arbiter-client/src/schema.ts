@@ -757,6 +757,13 @@ export interface components {
         };
         /** @description The master: its version, its start, the rules it reads and how often it reads the nodes. */
         MasterInfo: {
+            /** @description Why the machine list does not read now, the machines read before standing; null where it reads. */
+            machinesError: string | null;
+            /**
+             * Format: int64
+             * @description When the machine list was last read; null where it has not been since the start.
+             */
+            machinesReadAt: number | null;
             /** Format: int64 */
             readEveryMs: number;
             rulesError: string | null;
@@ -1134,6 +1141,13 @@ export interface components {
              * @description When the master answered, in epoch milliseconds.
              */
             at: number;
+            /** @description Why the machine list does not read now, the nodes being those read before; null where it reads. */
+            machinesError: string | null;
+            /**
+             * Format: int64
+             * @description When the machine list was last read; null where it has not been since the master's start.
+             */
+            machinesReadAt: number | null;
             nodes: components["schemas"]["UsageNode"][];
         };
         /** @description One card's use, and what stands on it. */

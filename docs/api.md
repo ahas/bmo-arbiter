@@ -233,7 +233,7 @@ HTTP on `127.0.0.1:<CARD_MASTER_PORT>`, loopback alone. Any other method and pat
 
   | Field | Shape |
   | --- | --- |
-  | `master` | `version`, `startedAt`, `rulesFile`, `rulesLoadedAt?`, `rulesError?`, `readEveryMs` |
+  | `master` | `version`, `startedAt`, `rulesFile`, `rulesLoadedAt?`, `rulesError?`, `readEveryMs`, `machinesReadAt?`, `machinesError?` |
   | `groups` | each `name`, `pool`, `nodeNames`, `totalMiB`, `freeMiB`; a node is in the first group that selects it and no other |
   | `nodes` | each `name`, `role?` (the machine list's as last read), `desktop`, `link` (`state` `connected` or `lost`, `sinceAt?`, `readAt?`, `lastReadMs?`, `error?`: why the last read gave no card, the shell's error or the slave's answer), `version?` (its slave's), `rules?` (`loadedAt?`, `error?`), `occupants`, `cards` |
   | `nodes[].cards` | each `index`, `name?`, `totalMiB?`, `usedMiB?`, `freeMiB?`, `utilizationPercent?` (the card's use as the driver reports it, 0 to 100, null where it gives no rate), `units`, `turn?` (`serviceName`, `ticketId`, `waitedMs`, `inUse?`), `queue`, `claim?` (`claimantName`, `claimedAt?`), `ram` (`dumpsMiB`, `availableMiB?`, `maxMiB?`, `floorMiB?`, `dump?`), `stage` (`waiting`, `waitingMs`), `store?` (`path`, `bytes`, `extents?`, `slotsUsed`, `bytesUsed`, `error?`), `processes?` |
@@ -247,6 +247,9 @@ HTTP on `127.0.0.1:<CARD_MASTER_PORT>`, loopback alone. Any other method and pat
   | `demands` | every demand the master holds, as `GET /demands/{demandId}` answers it |
   | `events` | the picture's last 200 notes, newest first: each `at`, `nodeName?`, `code`, `text` |
 
+  `master.machinesReadAt` is when the machine list was last read, and `master.machinesError` why it does not
+  read now, null where it reads (「The machines」).
+
   A note's `code` is a kebab-case word a reader translates by; its `text` is an English sentence for a
   person (「Messages and codes」).
 
@@ -259,6 +262,7 @@ HTTP on `127.0.0.1:<CARD_MASTER_PORT>`, loopback alone. Any other method and pat
   | Field | Shape |
   | --- | --- |
   | `at` | when the master answered, in epoch milliseconds |
+  | `machinesReadAt?`, `machinesError?` | as the cluster's `master` holds them |
   | `nodes` | each `nodeName`, `connected`, `readAt?`, `error?` (why the last read gave no card) and `cards` |
   | `…cards` | each `index`, `name?`, `totalMiB?`, `usedMiB?`, `freeMiB?`, `utilizationPercent?`, `turn?`, `claim?`, `units`, `waiters` |
   | `…turn` | the service whose turn stands: `serviceName`, `ticketId`, `inUse?` and `waitedMs` |
@@ -686,6 +690,10 @@ own key, the address read off the account service's list of attachments before e
   attachments never read says nothing of the slot. Each call waits for its answer, a refused or broken
   connection, or TCP keep-alive probes finding the service gone; no limit of the master's cuts it short. A node
   whose target's shell is PowerShell is not reached for a command.
+- **A list that does not read whole is not an empty list.** The master keeps the machines, their shells and
+  their cards as read before and goes on reading the cards; `machinesError` says why from the first failure on,
+  beside `machinesReadAt`. A machine gone from a list that does read is gone at once, and a node not reached at
+  a reading keeps the shell it had.
 
 ### Node shells
 
@@ -767,6 +775,8 @@ carried.
   | `rules-read` | the rules file was read again |
   | `rules-absent` | no rules file stands, so the default places the units |
   | `rules-unreadable` | the rules file does not read, so the rules read before stand |
+  | `machines-unreadable` | the machine list does not read, so the machines read before stand |
+  | `machines-read` | the machine list is read again |
   | `reserve-undeclared` | no group of the rules chooses a node a service that yields by its process stands on, so what its card keeps back is not given and the service is left as it stands; the text names the node |
   | `placements-unreadable` | `placements/services.json` exists and does not read, so the round that needs it waits; the text carries the file and why |
   | `description-unreadable` | a unit description in the store does not read |

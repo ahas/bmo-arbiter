@@ -10,6 +10,8 @@ use bmo_arbiter_client::usage::{Usage, UsageCard, UsageNode, UsageUnit, UsageWai
 pub fn usage_of(cluster: &Cluster, at: i64) -> Usage {
   Usage {
     at,
+    machines_read_at: cluster.master.machines_read_at,
+    machines_error: cluster.master.machines_error.clone(),
     nodes: cluster
       .nodes
       .iter()

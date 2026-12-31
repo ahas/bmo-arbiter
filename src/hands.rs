@@ -66,7 +66,7 @@ impl Hands for LiveHands {
     Box::pin(async move {
       let registry = self.registry()?;
       let mut rows = Vec::new();
-      for name in registry.listed_nodes().await {
+      for name in registry.listed_nodes().await? {
         let connection = registry.listed_connection(&name).await?;
         rows.push(NodeRow {
           name,

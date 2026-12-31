@@ -19,6 +19,7 @@ use bmo_arbiter_client::demands::{Demand, DemandAsk, DemandPool, DemandState, De
 use serde_json::{Value, json};
 
 mod demands;
+mod machines;
 mod tickets;
 
 const RULES: &str = r#"
@@ -69,7 +70,10 @@ struct Stand {
   /// A node's role in the node service in place of `model`, where the test sets it.
   roles: Mutex<HashMap<String, String>>,
   commands: Mutex<Vec<String>>,
-  nodes: Vec<String>,
+  nodes: Mutex<Vec<String>>,
+  /// Why the machine list does not read, and the nodes that cannot be reached, which a test sets.
+  list_fault: Mutex<Option<String>>,
+  unreached: Mutex<HashSet<String>>,
   /// Whether nothing lists machines, which the test sets.
   vacant: Mutex<bool>,
   meet: Option<(&'static str, tokio::sync::Barrier)>,
@@ -130,10 +134,13 @@ impl Shell for StandShell {
 struct StandWorld(Arc<Stand>);
 
 impl World for StandWorld {
-  fn list_nodes(&self) -> BoxFuture<'_, Vec<String>> {
+  fn list_nodes(&self) -> BoxFuture<'_, Result<Vec<String>, String>> {
     Box::pin(async {
+      if let Some(why) = self.0.list_fault.lock().unwrap().clone() {
+        return Err(why);
+      }
       let vacant = *self.0.vacant.lock().unwrap();
-      if vacant { Vec::new() } else { self.0.nodes.clone() }
+      Ok(if vacant { Vec::new() } else { self.0.nodes.lock().unwrap().clone() })
     })
   }
 
@@ -144,7 +151,11 @@ impl World for StandWorld {
   fn reach<'a>(&'a self, name: &'a str) -> BoxFuture<'a, Result<Reached, String>> {
     let shell: Arc<dyn Shell> = Arc::new(StandShell(self.0.clone(), name.to_owned()));
     let role = self.0.roles.lock().unwrap().get(name).cloned().unwrap_or_else(|| "model".into());
+    let unreached = self.0.unreached.lock().unwrap().contains(name);
     Box::pin(async move {
+      if unreached {
+        return Err("the target was not had".into());
+      }
       Ok(Reached {
         role: Some(role),
         shell,
@@ -265,7 +276,9 @@ fn master_of(
     answers: Mutex::new(HashMap::new()),
     roles: Mutex::new(HashMap::new()),
     commands: Mutex::new(Vec::new()),
-    nodes: nodes.iter().map(|node| node.to_string()).collect(),
+    nodes: Mutex::new(nodes.iter().map(|node| node.to_string()).collect()),
+    list_fault: Mutex::default(),
+    unreached: Mutex::default(),
     vacant: Mutex::default(),
     meet,
     refuse_moves: AtomicBool::new(false),

@@ -196,6 +196,13 @@ pub fn lines(usage: &Usage) -> Vec<String> {
     plural(usage.nodes.len(), "node", "nodes"),
     if lost == 0 { String::new() } else { format!(", {lost} not reached") }
   )];
+  if let Some(why) = &usage.machines_error {
+    let kept = match usage.machines_read_at {
+      Some(read_at) => format!("the nodes are as last read {} s ago", (usage.at - read_at).max(0) / 1000),
+      None => "it has not been read since the master started".to_owned(),
+    };
+    said.push(format!("The machine list is not read, and {kept}: {why}"));
+  }
   if cards.is_empty() {
     said.push("No card stands on a node the master reads.".to_owned());
   }

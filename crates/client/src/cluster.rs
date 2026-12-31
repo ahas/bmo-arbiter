@@ -21,6 +21,10 @@ pub struct MasterInfo {
   pub rules_loaded_at: Option<i64>,
   pub rules_error: Option<String>,
   pub read_every_ms: i64,
+  /// When the machine list was last read; null where it has not been since the start.
+  pub machines_read_at: Option<i64>,
+  /// Why the machine list does not read now, the machines read before standing; null where it reads.
+  pub machines_error: Option<String>,
 }
 
 /// A group of nodes the rules choose, each node in the first group that selects it only, and the memory its cards hold and have free.

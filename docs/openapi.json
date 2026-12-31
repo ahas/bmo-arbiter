@@ -1621,6 +1621,21 @@
       "MasterInfo": {
         "description": "The master: its version, its start, the rules it reads and how often it reads the nodes.",
         "properties": {
+          "machinesError": {
+            "description": "Why the machine list does not read now, the machines read before standing; null where it reads.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "machinesReadAt": {
+            "description": "When the machine list was last read; null where it has not been since the start.",
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
           "readEveryMs": {
             "format": "int64",
             "type": "integer"
@@ -1655,7 +1670,9 @@
           "rulesFile",
           "rulesLoadedAt",
           "rulesError",
-          "readEveryMs"
+          "readEveryMs",
+          "machinesReadAt",
+          "machinesError"
         ],
         "type": "object"
       },
@@ -2630,6 +2647,21 @@
             "format": "int64",
             "type": "integer"
           },
+          "machinesError": {
+            "description": "Why the machine list does not read now, the nodes being those read before; null where it reads.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "machinesReadAt": {
+            "description": "When the machine list was last read; null where it has not been since the master's start.",
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
           "nodes": {
             "items": {
               "$ref": "#/components/schemas/UsageNode"
@@ -2639,6 +2671,8 @@
         },
         "required": [
           "at",
+          "machinesReadAt",
+          "machinesError",
           "nodes"
         ],
         "type": "object"

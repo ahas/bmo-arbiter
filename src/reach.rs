@@ -422,20 +422,21 @@ impl NodeRegistry {
     serde_json::from_str(&text).map_err(|why| unreached(&why))
   }
 
-  /// Every node the list holds, by name, in its order; none where nothing fills the slot or the list cannot be
-  /// read.
-  pub async fn listed_nodes(&self) -> Vec<String> {
+  /// Every node the list holds, by name, in its order; none where nothing fills the slot. A list that does not
+  /// read whole is an error, never a shorter list.
+  pub async fn listed_nodes(&self) -> Result<Vec<String>, String> {
+    if self.filler().await?.is_none() {
+      return Ok(Vec::new());
+    }
     let mut names = Vec::new();
     let mut after: Option<String> = None;
     loop {
-      let Ok(page) = self.call::<NodePage>(Method::GET, &["nodes"], after.as_deref(), None).await else {
-        return names;
-      };
+      let page = self.call::<NodePage>(Method::GET, &["nodes"], after.as_deref(), None).await?;
       let last = page.items.last().map(|node| node.name.clone());
       names.extend(page.items.into_iter().map(|node| node.name));
       match last {
         Some(last) if page.more => after = Some(last),
-        _ => return names,
+        _ => return Ok(names),
       }
     }
   }
